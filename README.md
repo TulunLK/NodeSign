@@ -179,6 +179,39 @@ reconstruye el vidrio completo, calcado de un comp real de Resolve 21.
 Sin desenfoque por defecto (`XBlurSize = 0`): si querés frost, subí ese valor en el
 `Blur` del grupo. La cadena se validó visualmente en Resolve 21.
 
+### Qué viene del diseño y qué agrega el generador
+
+Figma, Penpot y FigCraft son programas de **diseño estático**: lo único que
+aportan al pipeline es geometría y estilo (texto y tipografía, formas, rellenos,
+vidrio, imágenes). Ninguno transmite animación, ni design2fusion la lee.
+
+Lo que design2fusion **no** importa, sino que agrega del lado Fusion al escribir el
+`.comp`:
+
+- `--text-anim` (Scale In, Letter Slide): envuelve el texto en una macro de Reactor
+  para que ya venga con entrada armada. Es una comodidad de Fusion, no un dato del
+  diseño.
+- `--effect` (Neo Glow, Star Glow…): cadenas de nodos de Fusion con la macro
+  instalada en Resolve.
+- Vidrio: `Glow`/`Blur`/`Displace`/`ErodeDilate`/`Merge` y los brillos de borde son
+  nodos de Fusion construidos a partir del `backgroundBlur` del diseño.
+- `--vonk`: sólo hace que el texto lea su contenido de un JSON editable.
+
+En resumen: el resultado es un comp **estático y editable**; la animación, el ritmo
+y la entrada/salida de los textos se hacen en Fusion.
+
+### Posiciones en el comp
+
+Por defecto (`CENTER_POSITIONS = True`, en `d2f/comp.py`) los nodos de texto, las
+máscaras de forma y la lente del vidrio se emiten con su `Center` en **0,5 / 0,5**:
+el elemento aparece en el centro del frame y se ubica a mano en Fusion. Así el
+pivote coincide con el centro del elemento y escalar o rotar se comporta como se
+espera. Las capas raster (`Loader` full-frame: fotos, gradientes, sombras) no se
+recentran porque la posición viaja horneada en la imagen.
+
+Para conservar el layout exacto del diseño, poner `CENTER_POSITIONS = False` en
+`d2f/comp.py`.
+
 ## Qué genera
 
 ```

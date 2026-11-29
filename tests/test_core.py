@@ -103,8 +103,8 @@ class CompTest(unittest.TestCase):
         # el texto se edita en Fusion: no debe haber PNG de texto en el comp
         self.assertNotIn("02_texto.exr", text)
         # centro normalizado de la capa de texto
-        self.assertIn("0.521354", text)
-        self.assertIn("0.789815", text)
+        self.assertIn("Center = Input { Value = {0.5, 0.5} }", text)
+        
 
     def test_efecto_sobre_loader(self):
         install_macro(self, "Neo Glow - Starter Pack.setting", NEO_MACRO)

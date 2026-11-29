@@ -17,6 +17,14 @@ GRID_COLS = 5
 GRID_DX = 150
 GRID_DY = 110
 
+# Todas las capas se generan con su Center en el centro del frame: el usuario
+# ubica a mano en Fusion. Para conservar el layout del diseño, poner False.
+CENTER_POSITIONS = True
+
+
+def _center_xy(cx, cy):
+    return (0.5, 0.5) if CENTER_POSITIONS else (cx, cy)
+
 
 def lua_q(s):
     return '"' + str(s).replace("\\", "/").replace('"', '\\"') + '"'
@@ -101,6 +109,7 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     size = round(float(t.get("font_size_px") or 17) / fw, 6)
     r, g, b = _hex_of(t.get("color"))
     cx, cy = lay["center_x"], lay["center_y"]
+    cx, cy = (fw / 2.0, fh / 2.0) if CENTER_POSITIONS else (cx, cy)
     if text_link:
         styled = ('StyledText = Input {{\n'
                   '\t\t\t\t\tSourceOp = %s,\n'
@@ -143,8 +152,8 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
     s = lay["shape"]
     r, g, b = _hex_of(s.get("color"))
     opacity = float(s.get("opacity", 1.0))
-    cx = round(lay["center_x"] / fw, 6)
-    cy = round(1.0 - lay["center_y"] / fh, 6)
+    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
+                        round(1.0 - lay["center_y"] / fh, 6))
     w = round(lay["width"] / fw, 6)
     h = round(lay["height"] / fh, 6)
     angle = lay.get("rotation_deg") or 0.0
@@ -213,8 +222,8 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     aguas abajo siguen enganchando igual.
     """
     s = lay.get("shape") or {}
-    cx = round(lay["center_x"] / fw, 6)
-    cy = round(1.0 - lay["center_y"] / fh, 6)
+    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
+                        round(1.0 - lay["center_y"] / fh, 6))
     w = round(lay["width"] / fw, 6)
     h = round(lay["height"] / fh, 6)
     angle = lay.get("rotation_deg") or 0.0
@@ -316,9 +325,14 @@ def _polyline_input(points, ind="\t"):
     absoluto: un punto dibujado en el centro del visor queda en X=0.
     """
     pts = []
+    # con CENTER_POSITIONS el contorno se centra en su propio centroide
+    ox = oy = 0.5
+    if CENTER_POSITIONS and points:
+        ox = sum(float(p[0]) for p in points) / len(points)
+        oy = sum(float(p[1]) for p in points) / len(points)
     for x, y in points:
         pts.append("%s\t{ X = %s, Y = %s, LX = 0, LY = 0, RX = 0, RY = 0 }"
-                   % (ind, round(float(x) - 0.5, 6), round(float(y) - 0.5, 6)))
+                   % (ind, round(float(x) - ox, 6), round(float(y) - oy, 6)))
     return ("Polyline {\n"
             "%s\tClosed = true,\n"
             "%s\tPoints = {\n" % (ind, ind)
