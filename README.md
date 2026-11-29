@@ -160,6 +160,25 @@ así que el color y el contorno quedan editables y la resolución es infinita.
   de la máscara, segmentos rectos), con el `Background` de relleno enganchado por
   `EffectMask`.
 
+### Vidrio ("Liquid Glass")
+
+Las capas con *background blur* de Figma ya no salen como `Loader` + `SoftGlow`: se
+reconstruye el vidrio completo, calcado de un comp real de Resolve 21.
+
+- `<capa>Backdrop` (`PipeRouter`) es el punto de conexión: ahí entra lo que queda
+  **detrás** del vidrio.
+- `Glow` tenue → `Blur` → `Displace` con la máscara de la lente como `Foreground`
+  (`Offset -0.78`, `RefractionStrength -1.5`, `Spread 0.85`): **refracción**, no
+  desenfoque.
+- La lente es `RectangleMask` (con `CornerRadius`) o `EllipseMask` según la forma,
+  reducida con `ErodeDilate` (`XAmount -0.03`).
+- Dos brillos de borde: pares de `BitmapMask` en `Subtract` con `Center` desplazado
+  alimentan `Background` blancos (`TopLeftAlpha` 0.5 y 1.0).
+- `Merge` final con `EffectMask` de la lente; el nodo conserva el nombre de la capa.
+
+Sin desenfoque por defecto (`XBlurSize = 0`): si querés frost, subí ese valor en el
+`Blur` del grupo. La cadena se validó visualmente en Resolve 21.
+
 ## Qué genera
 
 ```

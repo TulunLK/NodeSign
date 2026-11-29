@@ -201,6 +201,112 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
     return "\n".join(bg_lines + mask_lines)
 
 
+def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
+    """Vidrio estilo Figma "Liquid Glass": frost + refracción + brillos de borde.
+
+    Reproduce la cadena de ~/Descargas/Liquid Glass.comp: se desenfoca el fondo,
+    se refracta con la forma de la lente (Displace) y se compone sólo dentro de
+    la máscara, con dos medialunas especulares en los bordes.
+
+    El nodo `<name>Backdrop` es la entrada: ahí se conecta lo que queda detrás
+    (las capas de abajo). El resultado final se llama `name`, así los efectos
+    aguas abajo siguen enganchando igual.
+    """
+    s = lay.get("shape") or {}
+    cx = round(lay["center_x"] / fw, 6)
+    cy = round(1.0 - lay["center_y"] / fh, 6)
+    w = round(lay["width"] / fw, 6)
+    h = round(lay["height"] / fh, 6)
+    angle = lay.get("rotation_deg") or 0.0
+    side = min(lay["width"], lay["height"]) or 1.0
+    cr = min(max(float(lay.get("corner_radius") or 0.0) / side, 0.0), 0.5)
+    is_ellipse = s.get("type") == "ELLIPSE"
+
+    lens = name + "Lens"
+    erode = name + "LensErode"
+    glow = name + "GlassGlow"
+    blur = name + "GlassBlur"
+    disp = name + "Displace"
+    r1a, r1b, r1 = name + "Rim1a", name + "Rim1b", name + "Rim1"
+    r2a, r2b, r2 = name + "Rim2a", name + "Rim2b", name + "Rim2"
+    m1, m2 = name + "GlassA", name + "GlassB"
+
+    parts = []
+
+    # entrada: lo que hay detrás del vidrio (el usuario la conecta)
+    parts.append(tool_block(name + "Backdrop", "PipeRouter", pos=(pos[0] - 520, pos[1])))
+
+    # frost: glow tenue + blur del fondo
+    parts.append(tool_block(glow, "Glow", {
+        "Blend": 0.2, "Glow": 0.197,
+    }, conns={"Input": (name + "Backdrop", "Output")},
+        pos=(pos[0] - 440, pos[1])))
+    parts.append(tool_block(blur, "Blur", {
+        "XBlurSize": round(float(radius_px), 2),
+    }, conns={"Input": (glow, "Output")},
+        pos=(pos[0] - 360, pos[1])))
+
+    # lente: la forma de la capa, encogida un pelo
+    mask_kind = "EllipseMask" if is_ellipse else "RectangleMask"
+    mask_vals = {"Center": (cx, cy), "Width": w, "Height": h, "Angle": angle}
+    if not is_ellipse:
+        mask_vals["CornerRadius"] = round(cr, 4)
+    parts.append(tool_block(lens, mask_kind, mask_vals, pos=(pos[0] - 420, pos[1] + 90)))
+    parts.append(tool_block(erode, "ErodeDilate", {
+        "XAmount": -0.03, "Filter": 3,
+    }, conns={"Input": (lens, "Mask")}, pos=(pos[0] - 340, pos[1] + 90)))
+
+    # refracción del frost dentro de la lente
+    parts.append(tool_block(disp, "Displace", {
+        "Offset": -0.78, "RefractionStrength": -1.5, "Spread": 0.85,
+    }, conns={"Input": (blur, "Output"), "Foreground": (erode, "Output")},
+        pos=(pos[0] - 260, pos[1])))
+
+    # medialunas de brillo: dos BitmapMask en Subtract + Background blanco
+    parts.append(tool_block(r1a, "BitmapMask", {
+        "SoftEdge": 0.2, "Center": (0.5, 0.447),
+    }, conns={"Image": (lens, "Mask")}, pos=(pos[0] - 420, pos[1] - 90)))
+    parts.append(tool_block(r1b, "BitmapMask", {
+        "PaintMode": lua_q("Subtract"), "Center": (0.5, 0.528), "Low": 0.406,
+    }, conns={"Image": (r1a, "Mask"), "EffectMask": (r1a, "Mask")},
+        pos=(pos[0] - 340, pos[1] - 90)))
+    parts.append(tool_block(r1, "Background", {
+        "Width": int(round(fw)), "Height": int(round(fh)),
+        "UseFrameFormatSettings": 1,
+        "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
+        "TopLeftAlpha": 0.5,
+    }, conns={"EffectMask": (r1b, "Mask")}, pos=(pos[0] - 260, pos[1] - 90)))
+    parts.append(tool_block(r2a, "BitmapMask", {
+        "Center": (0.5, 0.438),
+    }, conns={"Image": (erode, "Output")}, pos=(pos[0] - 260, pos[1] - 170)))
+    parts.append(tool_block(r2b, "BitmapMask", {
+        "PaintMode": lua_q("Subtract"), "Center": (0.5, 0.438),
+    }, conns={"Image": (r2a, "Mask"), "EffectMask": (r2a, "Mask")},
+        pos=(pos[0] - 180, pos[1] - 170)))
+    parts.append(tool_block(r2, "Background", {
+        "Width": int(round(fw)), "Height": int(round(fh)),
+        "UseFrameFormatSettings": 1,
+        "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
+        "TopLeftAlpha": tint,
+    }, conns={"EffectMask": (r2b, "Mask")}, pos=(pos[0] - 100, pos[1] - 170)))
+
+    # ensamble: fondo + brillos, y la refracción recortada a la lente
+    parts.append(tool_block(m1, "Merge", {
+        "Blend": 1.0,
+    }, conns={"Background": (name + "Backdrop", "Output"),
+              "Foreground": (r1, "Output")}, pos=(pos[0] - 180, pos[1] - 60)))
+    parts.append(tool_block(m2, "Merge", {
+        "Blend": 0.5,
+    }, conns={"Background": (m1, "Output"), "Foreground": (r2, "Output")},
+        pos=(pos[0] - 100, pos[1] - 60)))
+    parts.append(tool_block(name, "Merge", {
+        "Blend": 1.0,
+    }, conns={"Background": (m2, "Output"), "Foreground": (disp, "Output"),
+              "EffectMask": (erode, "Mask")}, pos=(pos[0], pos[1])))
+
+    return "\n".join(parts)
+
+
 def _polyline_input(points, ind="\t"):
     """Literal Fusion de un Polyline cerrado; handles a cero = segmentos rectos.
 
@@ -773,6 +879,12 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
                     % (lay.get("name"),
                        len(lay["shape"]["paths"])))
             tools.append(block)
+            created.append(name)
+        elif lay.get("glass"):
+            # sin desenfoque por defecto: el vidrio es refracción, no frost
+            radius = float((lay.get("glass") or {}).get("blur") or 0.0)
+            tools.append(glass_block(lay, fw, fh, name, pos=pos,
+                                     radius_px=radius))
             created.append(name)
         else:
             png = os.path.join(outdir, lay["png"])

@@ -77,23 +77,20 @@ class CompTest(unittest.TestCase):
         with open(path) as f:
             text = f.read()
         self.assertTrue(balanced(text), "llaves desbalanceadas en el .comp")
-        # un nodo por capa, con el nombre del diseño
-        self.assertIn("Panel = Loader", text)
+        # la capa de vidrio estrena la cadena "Liquid Glass" completa
+        self.assertIn("PanelBackdrop = PipeRouter", text)
+        self.assertIn("PanelGlassBlur = Blur", text)
+        self.assertIn("PanelLens = RectangleMask", text)
+        self.assertIn("PanelLensErode = ErodeDilate", text)
+        self.assertIn("PanelDisplace = Displace", text)
+        self.assertIn("PanelRim1b = BitmapMask", text)
+        self.assertIn("Panel = Merge", text)
+        self.assertIn('Source = "Mask"', text)
+        self.assertNotIn("PanelSoftGlow", text)
         self.assertIn("REPRODUCIR = TextPlus", text)
-        self.assertIn('FormatID = Input { Value = "OpenEXRFormat" }', text)
-        # nada de estructura global cableada (no Merge ni MediaIn), pero sí SoftGlow para vidrios
-        self.assertNotIn("Merge", text)
-        self.assertNotIn("MediaIn", text)
-        self.assertNotIn("Bitmap", text)
-        self.assertIn("PanelSoftGlow = SoftGlow", text)
-        self.assertIn('Input = Input { SourceOp = "Panel", Source = "Output" }', text)
         self.assertIn('ActiveTool = "Panel"', text)
-        # el EXR sale a tamaño de frame, ya posicionado
-        exr = os.path.join(self.dir, "fusion", "01_panel.exr")
-        self.assertTrue(os.path.isfile(exr))
-        out = subprocess.run([shutil.which("identify") or "identify", "-format",
-                              "%wx%h", exr], capture_output=True, text=True)
-        self.assertEqual(out.stdout.strip(), "1920x1080")
+        # el vidrio ya no rasteriza: no debe quedar ningún EXR de esa capa
+        self.assertFalse(os.path.isfile(os.path.join(self.dir, "fusion", "01_panel.exr")))
 
     def test_textplus_en_el_comp(self):
         path = generate_comp(self.manifest, self.dir, log=lambda m: None)
