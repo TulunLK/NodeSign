@@ -160,6 +160,15 @@ así que el color y el contorno quedan editables y la resolución es infinita.
   de la máscara, segmentos rectos), con el `Background` de relleno enganchado por
   `EffectMask`.
 
+### Sombras paralelas
+
+Las capas con *drop shadow* en el diseño emiten un `DropShadow` de ResolveFX
+(`ofx.com.blackmagicdesign.resolvefx.DropShadow`, entrada `Source`) sobre el nodo
+de la capa: `offsetX`/`offsetY` se convierten en `shadowAngle` + `ShadowDistance`
+(normalizada al ancho), `blur` en `shadowBlur` (normalizado) y el alfa del color en
+`shadowStrength`. El nodo de la capa conserva su nombre y el `ActiveTool` no cambia;
+un `--effect` se aplica después de la sombra, no sobre el color plano.
+
 ### Vidrio ("Liquid Glass")
 
 Las capas con *background blur* de Figma ya no salen como `Loader` + `SoftGlow`: se

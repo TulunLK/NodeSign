@@ -8,6 +8,7 @@ tenía en Figma/Penpot/FigCraft:
 No se crean Merge, MediaIn ni cables: el usuario conecta lo que necesite.
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -807,6 +808,76 @@ def anim_text_block(preset, lay, fw, fh, name, text_link=None):
     return inject_macro(preset, lay, fw, fh, name, text_link=text_link)
 
 
+SHADOW_DEFAULTS = {
+    "isLegacyComp": 0,
+    "isLegacyBlur": 0,
+    "blendGroup": 0,
+    "blendIn": 1,
+    "blend": 0,
+    "ignoreContentShape": 0,
+    "legacyIsProcessRGBOnly": 0,
+    "IsNoTemporalFramesReqd": 0,
+    "srcProcessingAlphaMode": 2,
+    "dstProcessingAlphaMode": 2,
+    "resolvefxVersion": '"2.1"',
+}
+
+
+def shadow_effect(lay):
+    """Primer efecto de sombra visible de la capa, o None."""
+    for e in lay.get("effects") or []:
+        if "shadow" in str(e.get("type") or "").lower() and e.get("visible", True):
+            return e
+    return None
+
+
+def _shadow_rgba(c):
+    """Color de la sombra -> (r, g, b, alpha) normalizados."""
+    if isinstance(c, dict):
+        return (float(c.get("r", 0.0)), float(c.get("g", 0.0)),
+                float(c.get("b", 0.0)),
+                float(c.get("a", c.get("alpha", 0.5))))
+    if isinstance(c, str) and c:
+        r, g, b = _hex_of(c)
+        a = c[c.index("@") + 1:c.index("%")] if "@" in c and "%" in c else "100"
+        try:
+            return (r, g, b, float(a) / 100.0)
+        except ValueError:
+            return (r, g, b, 1.0)
+    return (0.0, 0.0, 0.0, 0.5)
+
+
+def shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
+    """DropShadow de ResolveFX sobre el nodo de la capa.
+
+    Clase e inputs tomados de un comp real de Resolve 21: la imagen entra por
+    `Source`, la distancia y el blur van normalizados respecto del ancho del
+    frame y el angulo en grados (0 = derecha, sentido antihorario).
+    """
+    off = eff.get("offset") or {}
+    dx = float(eff.get("offsetX", off.get("x", 0)) or 0)
+    dy = float(eff.get("offsetY", off.get("y", 0)) or 0)
+    blur = float(eff.get("blur") or eff.get("radius") or 0)
+    r, g, b, a = _shadow_rgba(eff.get("color"))
+    angle = eff.get("angle")
+    if angle is None:
+        # Figma crece hacia abajo: se invierte para el angulo de Fusion
+        angle = math.degrees(math.atan2(-dy, dx)) % 360.0
+    vals = dict(SHADOW_DEFAULTS)
+    vals.update({
+        "shadowStrength": round(a, 4),
+        "shadowAngle": round(float(angle), 4),
+        "ShadowDistance": round(math.hypot(dx, dy) / fw, 6) if fw else 0.0,
+        "shadowBlur": round(blur / fw, 6) if fw else 0.0,
+        "shadowColorRed": round(r, 4),
+        "shadowColorGreen": round(g, 4),
+        "shadowColorBlue": round(b, 4),
+    })
+    return tool_block(name + "Shadow",
+                      "ofx.com.blackmagicdesign.resolvefx.DropShadow", vals,
+                      conns={"Source": (name, "Output")}, pos=pos)
+
+
 def _camel(s):
     """'neo-glow' -> 'NeoGlow' (para el nombre del nodo del efecto)."""
     return "".join(p[:1].upper() + p[1:]
@@ -926,10 +997,18 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
                    pos=(pos[0], pos[1] + 60)))
 
         # macro de efectos aguas abajo del nodo principal de la capa
+        # sombra paralela: DropShadow de ResolveFX aplicado sobre el nodo de la capa
+        out_src = name
+        sh = shadow_effect(lay)
+        if sh:
+            tools.append(shadow_block(lay, fw, fh, name, sh,
+                                      pos=(pos[0] + 60, pos[1] + 60)))
+            out_src = name + "Shadow"
+
         preset = effect_of(lay)
         if preset:
             macro = inject_macro(preset, lay, fw, fh, name + _camel(preset),
-                                 source=name, params=effect_params)
+                                 source=out_src, params=effect_params)
             if macro is None:
                 if preset not in warned:
                     log("  aviso: preset de efecto %r no está instalado en "

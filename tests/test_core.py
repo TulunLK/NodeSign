@@ -666,6 +666,40 @@ class SvgShapeTest(unittest.TestCase):
         self.assertTrue(any("no tiene contorno" in a for a in avisos))
 
 
+class ShadowTest(unittest.TestCase):
+    """Sombra paralela de Figma -> DropShadow de ResolveFX."""
+
+    def manifest(self):
+        return {
+            "source": {"frame_name": "Slide"},
+            "frame": {"width": 1920.0, "height": 1080.0},
+            "layers": [{
+                "name": "Tarjeta", "z": 0, "opacity": 1, "width": 400.0,
+                "height": 200.0, "figma_type": "RECTANGLE",
+                "center_x": 960.0, "center_y": 540.0, "rotation_deg": 0,
+                "shape": {"type": "RECTANGLE", "color": "#3366FF@100%",
+                          "corner_radius": 24.0},
+                "effects": [{"type": "dropShadow", "visible": True,
+                             "offsetX": 18.0, "offsetY": 22.0, "blur": 12.0,
+                             "color": {"r": 0, "g": 0, "b": 0, "a": 0.45}}],
+            }],
+        }
+
+    def test_emite_dropshadow(self):
+        with tempfile.TemporaryDirectory() as out:
+            path = generate_comp(self.manifest(), out, log=lambda m: None)
+            with open(path) as f:
+                text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertIn("TarjetaShadow = ofx.com.blackmagicdesign.resolvefx.DropShadow {", text)
+        self.assertIn('SourceOp = "Tarjeta"', text)
+        self.assertIn("shadowStrength = Input { Value = 0.45 }", text)
+        # 18,22 -> distancia 28.4 px sobre 1920
+        self.assertIn("ShadowDistance = Input { Value = 0.014805 }", text)
+        self.assertIn("shadowBlur = Input { Value = 0.00625 }", text)
+        self.assertIn('ActiveTool = "Tarjeta"', text)
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')
