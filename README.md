@@ -84,6 +84,7 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--list-macro-params PRESET` | índice de controles expuestos de una macro (nombre → tool.input, default, rango) |
 | `--doc-macro PRESET` | escribe la ficha Markdown de la macro (`all` = todas las instaladas) |
 | `--doc-out DIR` | carpeta para `--doc-macro` (por defecto `<salida>/macros`) |
+| `--vonk` | enlaza los textos a un JSON editable con Vonk Ultra en vez de hornearlos |
 | `--desktop` | abre la app GTK4 nativa |
 | `--version` | versión |
 
@@ -121,6 +122,31 @@ Si la macro no está instalada, la capa sale con el nodo plano (`TextPlus`,
 autodetección (`--effect auto`) mapea los efectos del diseño por tipo
 (`glow` → `neo-glow`); los tipos sin preset se avisan para aplicarlos a mano.
 
+### Textos enlazados con Vonk Ultra (`--vonk`)
+
+Con Vonk Ultra instalado (viene con Kartaverse), `--vonk` hace que los textos del
+`.comp` **lean un JSON** en vez de quedar horneados:
+
+```bash
+design2fusion slide.figcraft --vonk --text-anim scale-in
+```
+
+Genera `fusion/<frame>_textos.json` con `{ "<nodo>": "<texto>" }` y cablea:
+
+```
+TextosJSON (Fuse.vJSONFromFile) ──► <Nodo>JSON (Fuse.vJSONGet) ──► StyledText
+```
+
+La ruta del JSON se escribe **absoluta**, así el comp la sigue encontrando al
+importarlo en Resolve. Editás el JSON, recargás el comp y los textos cambian sin
+tocar el diseño.
+
+Límites: `jsonutils.get` de Vonk solo lee **claves planas** (sin rutas anidadas
+tipo `a.b`), por eso el sidecar es un JSON plano y no el `manifest.json`. Si Vonk
+no está instalado, se avisa y los textos salen horneados como siempre.
+
+En la app GTK4 es la casilla **"Enlazar a JSON (Vonk)"** junto a "Efecto de capa".
+
 ## Qué genera
 
 ```
@@ -132,6 +158,7 @@ autodetección (`--effect auto`) mapea los efectos del diseño por tipo
 │   └── 01_Panel_mask.png         silueta limpia del vidrio (para tu Blur)
 ├── fusion/
 │   ├── Slide.comp                un nodo por capa (+ SoftGlow en vidrios y macros si se piden)
+│   ├── Slide_textos.json         solo con --vonk: textos editables que lee el comp
 │   └── 01_Panel.exr              cada capa a frame completo (1920×1080, 16-bit)
 └── kit/
     ├── MediaIn.setting
@@ -178,6 +205,8 @@ Los nombres de nodo son los de tus capas, con espacios reemplazados por `_`
   (`--text-anim`). `--effect auto` reconoce los efectos del diseño por tipo (`glow`);
   los tipos sin preset se avisan y quedan para aplicar a mano. Kartaverse no se
   consulta en línea: solo se ven sus macros cuando están instaladas en el equipo.
+- **`--vonk`** requiere Vonk Ultra y escribe un JSON **plano**: `jsonutils.get` no
+  resuelve rutas anidadas, así que no se enlaza el `manifest.json` directamente.
 - Depende de **FigCraft en runtime** para leer los archivos locales.
 - FigCraft **hornea el fondo** en las capas que tienen `backgroundBlur`; el script lo
   detecta, limpia los efectos antes de exportar y por eso genera `_mask.png` + el tinte

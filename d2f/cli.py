@@ -47,7 +47,7 @@ def looks_like_figma(src):
 
 
 def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
-           effect="none", effect_params=None):
+           effect="none", effect_params=None, link_text=False):
     """Delega en figma2fusion (API REST de Figma) y emite comp/kit propios."""
     exe = shutil.which("figma2fusion") or os.path.expanduser("~/.local/bin/figma2fusion")
     if not os.path.exists(exe):
@@ -73,7 +73,8 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
         shutil.copytree(tmp, outdir, dirs_exist_ok=True)
 
     comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim,
-                          effect=effect, effect_params=effect_params)
+                          effect=effect, effect_params=effect_params,
+                          link_text=link_text)
             if make_comp else None)
     kit = write_kit(outdir) if make_kit else []
     fr = manifest["frame"]
@@ -95,13 +96,13 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
 
 def convert(src, frame=None, page=None, out=None, scale=1.0,
             make_comp=True, make_kit=True, log=None, text_anim="none",
-            effect="none", effect_params=None):
+            effect="none", effect_params=None, link_text=False):
     """Convierte un archivo de diseño en capas + manifest + comp + kit."""
     log = log or (lambda m: None)
     if looks_like_figma(src):
         return _figma(src, frame, out, scale, make_comp, make_kit, log,
                       text_anim=text_anim, effect=effect,
-                      effect_params=effect_params)
+                      effect_params=effect_params, link_text=link_text)
     with tempfile.TemporaryDirectory(prefix="d2f-") as tmp:
         log("normalizando %s" % src)
         path, _label = normalize(src, tmp)
@@ -117,7 +118,8 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
             manifest, warnings = build_manifest(m, path, fr, outdir, scale=scale)
 
         comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim,
-                          effect=effect, effect_params=effect_params)
+                          effect=effect, effect_params=effect_params,
+                          link_text=link_text)
             if make_comp else None)
         kit = write_kit(outdir) if make_kit else []
         return {
@@ -273,6 +275,9 @@ def main(argv=None):
                     help="escribe la ficha Markdown de la macro ('all' = todas)")
     ap.add_argument("--doc-out", metavar="DIR",
                     help="carpeta para --doc-macro (por defecto <salida>/macros)")
+    ap.add_argument("--vonk", action="store_true",
+                    help="enlaza los textos a un JSON editable con Vonk Ultra "
+                         "(si no está instalado, los textos quedan horneados)")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -326,7 +331,8 @@ def main(argv=None):
                       not a.no_comp, not a.no_kit,
                       log=lambda m: print(m, file=sys.stderr),
                       text_anim=a.text_anim,
-                      effect=a.effect, effect_params=effect_params)
+                      effect=a.effect, effect_params=effect_params,
+                      link_text=a.vonk)
     except (RuntimeError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

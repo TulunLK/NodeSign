@@ -481,6 +481,107 @@ class DiscoveryTest(unittest.TestCase):
         self.assertIn("kartaverse", repos["_Kartaverse"]["url"])
 
 
+def install_vonk(case, present=True):
+    """Parchea VONK_DIRS a un tmp con (o sin) los dos fuses de JSON."""
+    import d2f.comp as C
+    d = tempfile.mkdtemp(prefix="d2f-vonk-")
+    case.addCleanup(shutil.rmtree, d, True)
+    if present:
+        sub = os.path.join(d, "JSON", "IO")
+        os.makedirs(sub)
+        for f in C.VONK_FUSES:
+            with open(os.path.join(sub, f), "w") as fh:
+                fh.write("-- falso\n")
+    old = C.VONK_DIRS
+    C.VONK_DIRS = (d,)
+    case.addCleanup(setattr, C, "VONK_DIRS", old)
+    return C
+
+
+class VonkTest(unittest.TestCase):
+    """Enlace de textos a un JSON plano con Vonk Ultra."""
+
+    def setUp(self):
+        CompTest.setUp(self)
+
+    def tearDown(self):
+        CompTest.tearDown(self)
+
+    def test_vonk_available(self):
+        self.assertTrue(install_vonk(self).vonk_available())
+        import d2f.comp as C
+        d = tempfile.mkdtemp(prefix="d2f-sinvonk-")
+        self.addCleanup(shutil.rmtree, d, True)
+        old = C.VONK_DIRS
+        C.VONK_DIRS = (d,)
+        self.addCleanup(setattr, C, "VONK_DIRS", old)
+        self.assertFalse(C.vonk_available())
+
+    def test_comp_enlazado_al_json(self):
+        install_vonk(self)
+        path = generate_comp(self.manifest, self.dir, log=lambda m: None,
+                             link_text=True)
+        with open(path) as f:
+            text = f.read()
+        self.assertTrue(balanced(text), "llaves desbalanceadas en el .comp")
+        self.assertIn("TextosJSON = Fuse.vJSONFromFile {", text)
+        self.assertIn("REPRODUCIRJSON = Fuse.vJSONGet {", text)
+        self.assertIn('Key = Input { Value = "REPRODUCIR" }', text)
+        self.assertIn('StyledText = Input {', text)
+        self.assertIn('SourceOp = "REPRODUCIRJSON",', text)
+        self.assertIn('SourceOp = "TextosJSON",', text)
+        # el texto ya no queda horneado en el nodo
+        self.assertNotIn('StyledText = Input { Value = "REPRODUCIR" }', text)
+        self.assertIn('ActiveTool = "Panel"', text)
+        # ruta absoluta del JSON y sidecar con el contenido
+        self.assertIn(os.path.join(self.dir, "fusion"), text)
+        side = os.path.join(self.dir, "fusion",
+                            "Slide_16_9_-_1_textos.json")
+        with open(side, encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data, {"REPRODUCIR": "REPRODUCIR"})
+
+    def test_enlaza_dentro_de_la_macro_de_texto(self):
+        install_vonk(self)
+        install_macro(self, "Scale In.setting", PresetTest.MACRO)
+        path = generate_comp(self.manifest, self.dir, log=lambda m: None,
+                             text_anim="scale-in", link_text=True)
+        with open(path) as f:
+            text = f.read()
+        self.assertTrue(balanced(text))
+        # dentro del GroupOperator el StyledText del Template lee el JSON
+        self.assertIn('SourceOp = "REPRODUCIRJSON",', text)
+        self.assertIn("= GroupOperator {", text)
+        self.assertNotIn('StyledText = Input { Value = "REPRODUCIR" }', text)
+
+    def test_sin_vonk_avisa_y_hornea(self):
+        install_vonk(self, present=False)
+        avisos = []
+        path = generate_comp(self.manifest, self.dir, log=avisos.append,
+                             link_text=True)
+        with open(path) as f:
+            text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertNotIn("vJSONGet", text)
+        self.assertIn('StyledText = Input { Value = "REPRODUCIR" }', text)
+        self.assertTrue(any("Vonk Ultra" in a for a in avisos))
+
+    def test_escapa_comillas_y_saltos(self):
+        install_vonk(self)
+        manifest = json.loads(json.dumps(self.manifest))
+        raro = 'Dice "hola"\ny adiós'
+        manifest["layers"][1]["text"]["content"] = raro
+        path = generate_comp(manifest, self.dir, log=lambda m: None,
+                             link_text=True)
+        with open(path) as f:
+            self.assertTrue(balanced(f.read()))
+        side = os.path.join(self.dir, "fusion",
+                            "Slide_16_9_-_1_textos.json")
+        with open(side, encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data["REPRODUCIR"], raro)
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')

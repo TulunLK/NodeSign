@@ -434,6 +434,18 @@ class MainWindow(Adw.ApplicationWindow):
         effect_box.append(effect_label)
         effect_box.append(self.effect_dd)
         opts_box2.append(effect_box)
+
+        vonk_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vonk_label = Gtk.Label(label="Textos")
+        vonk_label.add_css_class("opt-label")
+        vonk_label.set_halign(Gtk.Align.START)
+        self.vonk_check = Gtk.CheckButton(label="Enlazar a JSON (Vonk)")
+        self.vonk_check.set_tooltip_text(
+            "Cada texto lee un JSON editable en fusion/<frame>_textos.json; "
+            "requiere Vonk Ultra instalado")
+        vonk_box.append(vonk_label)
+        vonk_box.append(self.vonk_check)
+        opts_box2.append(vonk_box)
         options_container.append(opts_box2)
 
         # Output directory selector
@@ -509,6 +521,7 @@ class MainWindow(Adw.ApplicationWindow):
         scale = self.scale_spin.get_value()
         anim = self.anim_ids[self.anim_dd.get_selected()]
         effect = self.effect_ids[self.effect_dd.get_selected()]
+        vonk = self.vonk_check.get_active()
         out = self.out_entry.get_text().strip() or None
 
         self.set_converting(True)
@@ -517,7 +530,7 @@ class MainWindow(Adw.ApplicationWindow):
         # Ejecutar conversión en thread aparte
         thread = threading.Thread(
             target=self.run_conversion,
-            args=(file_path, frame, scale, anim, out, effect),
+            args=(file_path, frame, scale, anim, out, effect, vonk),
             daemon=True
         )
         thread.start()
@@ -533,7 +546,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.spinner.stop()
 
     def run_conversion(self, src, frame, scale, text_anim="none", out=None,
-                       effect="none"):
+                       effect="none", link_text=False):
         try:
             # Llamar a la función convert directamente (misma que CLI)
             result = convert(
@@ -547,6 +560,7 @@ class MainWindow(Adw.ApplicationWindow):
                 log=lambda m: print(m, file=sys.stderr),
                 text_anim=text_anim,
                 effect=effect,
+                link_text=link_text,
             )
 
             # Agregar lista de capas

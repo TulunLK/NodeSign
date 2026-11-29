@@ -96,17 +96,25 @@ def full_frame_exr(png, rect, fw, fh, exr):
             os.remove(tmp)
 
 
-def textplus_block(lay, fw, fh, name, pos=(0, 0)):
+def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     t = lay["text"]
     size = round(float(t.get("font_size_px") or 17) / fw, 6)
     r, g, b = _hex_of(t.get("color"))
     cx, cy = lay["center_x"], lay["center_y"]
+    if text_link:
+        styled = ('StyledText = Input {{\n'
+                  '\t\t\t\t\tSourceOp = %s,\n'
+                  '\t\t\t\t\tSource = "Output",\n'
+                  '\t\t\t\t}},' % lua_q(text_link))
+    else:
+        styled = "StyledText = Input {{ Value = {txt} }},".format(
+            txt=lua_q(t.get("content", "")))
     return (
         "\t\t{name} = TextPlus {{\n\t\t\tCtrlWZoom = false,\n\t\t\tInputs = {{\n"
         "\t\t\t\tWidth = Input {{ Value = {fw}, }},\n"
         "\t\t\t\tHeight = Input {{ Value = {fh}, }},\n"
         "\t\t\t\tUseFrameFormatSettings = Input {{ Value = 1, }},\n"
-        "\t\t\t\tStyledText = Input {{ Value = {txt} }},\n"
+        "\t\t\t\t{styled}\n"
         "\t\t\t\tFont = Input {{ Value = {font} }},\n"
         "\t\t\t\tStyle = Input {{ Value = {style} }},\n"
         "\t\t\t\tSize = Input {{ Value = {size} }},\n"
@@ -121,7 +129,7 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0)):
         "\t\t\t}},\n"
         "\t\t\tViewInfo = OperatorInfo {{ Pos = {{ {px}, {py} }} }},\n"
         "\t\t}},"
-    ).format(name=name, fw=fw, fh=fh, txt=lua_q(t.get("content", "")),
+    ).format(name=name, fw=fw, fh=fh, styled=styled,
              font=lua_q(t.get("font_family") or ""),
              style=lua_q(t.get("font_style") or ""),
              size=size, r=r, g=g, b=b,
@@ -247,7 +255,33 @@ MACRO_DIRS = (
 )
 REACTOR_JSON = "~/.config/Reactor/Reactor.json"
 
+# Vonk Ultra (Kartaverse) trae los nodos de datos vJSONFromFile / vJSONGet.
+# Con ellos el texto de un TextPlus puede leer un JSON en vez de quedar
+# horneado: se edita el JSON y el comp se actualiza.
+VONK_DIRS = (
+    "~/Reactor/Deploy/Fuses/Kartaverse/Vonk Ultra",
+    "~/.local/share/DaVinciResolve/Fusion/Fuses",
+    "/opt/resolve/Fusion/Fuses",
+)
+VONK_FUSES = ("vJSONFromFile.fuse", "vJSONGet.fuse")
+
 _DISCOVERED = None  # caché de discover_macros()
+
+
+def vonk_available(dirs=None):
+    """True si los fuses de JSON de Vonk Ultra están instalados."""
+    found = set()
+    for d in dirs or VONK_DIRS:
+        root = os.path.expanduser(d)
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirs, files in os.walk(root):
+            for f in files:
+                if f in VONK_FUSES:
+                    found.add(f)
+            if len(found) == len(VONK_FUSES):
+                return True
+    return len(found) == len(VONK_FUSES)
 
 
 def _settings_files(dirs=None):
@@ -500,11 +534,13 @@ def macro_controls(preset):
             for k, v in macro_param_index(preset).items()}
 
 
-def inject_macro(preset, lay, fw, fh, name, source=None, params=None):
+def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
+                 text_link=None):
     """Macro de Reactor con los valores de la capa; None si no está instalada.
 
     `source` conecta la entrada de imagen (MainInput1) al output de ese nodo;
-    `params` sobrescribe controles expuestos (p. ej. {"Intensity": 0.4}).
+    `params` sobrescribe controles expuestos (p. ej. {"Intensity": 0.4});
+    `text_link` conecta el texto del TextPlus al output de otro nodo (Vonk).
     """
     got = _macro_block(preset, name)
     if not got:
@@ -558,6 +594,11 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None):
     for k, v in (("Red1", r), ("Green1", g), ("Blue1", b), ("Alpha1", 1)):
         tool = _upsert_input(tool, k, "Value = %s" % v)
 
+    if text_link:
+        linked = "SourceOp = %s, Source = \"Output\"" % lua_q(text_link)
+    else:
+        linked = None
+
     if preset == "letter-slide":
         # StyledText está cableado desde el Follower: el texto va ahí
         fs = _tool_span(group, "StyledTextFollower", "FollowerLetterAnimation")
@@ -565,18 +606,18 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None):
             return None
         follower = group[fs[0]:fs[1]]
         follower = _upsert_input(follower, "Text",
-                                 "Value = " + lua_q(t.get("content", "")))
+                                 linked or "Value = " + lua_q(t.get("content", "")))
         group = group[:fs[0]] + follower + group[fs[1]:]
     else:
         tool = _upsert_input(tool, "StyledText",
-                             "Value = " + lua_q(t.get("content", "")))
+                             linked or "Value = " + lua_q(t.get("content", "")))
 
     return group[:ts[0]] + tool + group[ts[1]:] + ","
 
 
-def anim_text_block(preset, lay, fw, fh, name):
+def anim_text_block(preset, lay, fw, fh, name, text_link=None):
     """Compatibilidad: macro de texto con los valores de la capa."""
-    return inject_macro(preset, lay, fw, fh, name)
+    return inject_macro(preset, lay, fw, fh, name, text_link=text_link)
 
 
 def _camel(s):
@@ -586,12 +627,14 @@ def _camel(s):
 
 
 def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
-                  effect_params=None):
+                  effect_params=None, link_text=False):
     """Escribe <outdir>/fusion/<frame>.comp con nodos sueltos (sin cables).
 
     `text_anim` aplica una macro de texto a las capas de texto. `effect` aplica
     una macro de efectos a cada capa (texto, forma o imagen); con "auto" se
-    elige según los efectos que trae el diseño (`lay["effects"]`).
+    elige según los efectos que trae el diseño (`lay["effects"]`). Con
+    `link_text` y Vonk Ultra instalado, cada texto lee un JSON en vez de quedar
+    horneado.
     """
     fw = float(manifest["frame"]["width"])
     fh = float(manifest["frame"]["height"])
@@ -599,6 +642,12 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
     os.makedirs(fdir, exist_ok=True)
     safe = re.sub(r"[^\w\-]+", "_", manifest["source"]["frame_name"]) or "comp"
     comp_path = os.path.join(fdir, safe + ".comp")
+
+    use_vonk = bool(link_text)
+    if use_vonk and not vonk_available():
+        log("  aviso: Vonk Ultra (vJSONFromFile/vJSONGet) no está instalado; "
+            "los textos quedan horneados")
+        use_vonk = False
 
     def effect_of(lay):
         if effect in (None, "", "none"):
@@ -614,18 +663,35 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
 
     tools, used, created = [], set(), []
     warned, unknown = set(), set()
+
+    json_file, json_ref, json_tool, links = None, None, None, {}
+    if use_vonk:
+        json_file = os.path.join(fdir, safe + "_textos.json")
+        json_ref = os.path.abspath(json_file)
+        json_tool = node_name("TextosJSON", used)
+
     for i, lay in enumerate(manifest["layers"]):
         name = node_name(lay.get("name"), used)
         pos = ((i % GRID_COLS) * GRID_DX, (i // GRID_COLS) * GRID_DY)
         if lay.get("text"):
+            link = None
+            if use_vonk:
+                link = node_name(name + "JSON", used)
+                tools.append(tool_block(link, "Fuse.vJSONGet", {
+                    "Key": lua_q(name),
+                }, conns={"Input": (json_tool, "Output")},
+                   pos=(pos[0], pos[1] + 40)))
+                links[name] = lay["text"].get("content", "")
             block = None
             if text_anim not in (None, "", "none"):
-                block = anim_text_block(text_anim, lay, fw, fh, name)
+                block = anim_text_block(text_anim, lay, fw, fh, name,
+                                        text_link=link)
                 if block is None and "text" not in warned:
                     log("  aviso: preset de texto %r no está instalado en Resolve/"
                         "Reactor; uso TextPlus pelado" % text_anim)
                     warned.add("text")
-            tools.append(block or textplus_block(lay, fw, fh, name, pos=pos))
+            tools.append(block or textplus_block(lay, fw, fh, name, pos=pos,
+                                                 text_link=link))
             created.append(name)
         elif lay.get("shape"):
             tools.append(shape_block(lay, fw, fh, name, pos=pos))
@@ -676,6 +742,14 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
     if unknown:
         log("  aviso: efectos sin preset para %s; si vienen de Reactor/"
             "Kartaverse, aplicá la macro a mano" % ", ".join(sorted(unknown)))
+
+    if use_vonk and links:
+        tools.insert(0, tool_block(json_tool, "Fuse.vJSONFromFile", {
+            "Input": lua_q(json_ref),
+        }, pos=(-160, 0)))
+        with open(json_file, "w", encoding="utf-8") as f:
+            json.dump(links, f, ensure_ascii=False, indent=1)
+            f.write("\n")
 
     comp = "{\n\tTools = ordered() {\n" + "\n".join(tools) + \
         "\n\t},\n\tActiveTool = " + lua_q(created[0] if created else "") + "\n}\n"
