@@ -171,7 +171,7 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
         "\t\t\t\tTopLeftAlpha = Input { Value = %s, }," % opacity,
         "\t\t\t\tEffectMask = Input {",
         "\t\t\t\t\tSourceOp = %s," % lua_q(mask_name),
-        "\t\t\t\t\tsource = \"Mask\",",
+        "\t\t\t\t\tSource = \"Mask\",",
         "\t\t\t\t},",
         "\t\t\t},",
         "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % pos,
@@ -199,37 +199,104 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
     ])
 
     return "\n".join(bg_lines + mask_lines)
-    t = lay["text"]
-    size = round(float(t.get("font_size_px") or 17) / fw, 6)
-    r, g, b = _hex_of(t.get("color"))
-    cx, cy = lay["center_x"], lay["center_y"]
-    return (
-        "\t\t{name} = TextPlus {{\n\t\t\tCtrlWZoom = false,\n\t\t\tInputs = {{\n"
-        "\t\t\t\tWidth = Input {{ Value = {fw}, }},\n"
-        "\t\t\t\tHeight = Input {{ Value = {fh}, }},\n"
-        "\t\t\t\tUseFrameFormatSettings = Input {{ Value = 1, }},\n"
-        "\t\t\t\tStyledText = Input {{ Value = {txt} }},\n"
-        "\t\t\t\tFont = Input {{ Value = {font} }},\n"
-        "\t\t\t\tStyle = Input {{ Value = {style} }},\n"
-        "\t\t\t\tSize = Input {{ Value = {size} }},\n"
-        "\t\t\t\tRed1 = Input {{ Value = {r} }},\n"
-        "\t\t\t\tGreen1 = Input {{ Value = {g} }},\n"
-        "\t\t\t\tBlue1 = Input {{ Value = {b} }},\n"
-        "\t\t\t\tAlpha1 = Input {{ Value = 1 }},\n"
-        "\t\t\t\tVerticalJustificationNew = Input {{ Value = 3 }},\n"
-        "\t\t\t\tHorizontalJustificationNew = Input {{ Value = 3 }},\n"
-        "\t\t\t\tCenter = Input {{ Value = {{{cx}, {cy}}} }},\n"
-        "\t\t\t\tAngle = Input {{ Value = {ang} }},\n"
-        "\t\t\t}},\n"
-        "\t\t\tViewInfo = OperatorInfo {{ Pos = {{ {px}, {py} }} }},\n"
-        "\t\t}},"
-    ).format(name=name, fw=fw, fh=fh, txt=lua_q(t.get("content", "")),
-             font=lua_q(t.get("font_family") or ""),
-             style=lua_q(t.get("font_style") or ""),
-             size=size, r=r, g=g, b=b,
-             cx=round(cx / fw, 6), cy=round(1.0 - cy / fh, 6),
-             ang=lay.get("rotation_deg") or 0,
-             px=pos[0], py=pos[1])
+
+
+def _polyline_input(points, ind="\t"):
+    """Literal Fusion de un Polyline cerrado; handles a cero = segmentos rectos.
+
+    Estructura tomada de un comp real de Resolve 21 (PolylineMask), donde cada
+    punto es `{ X, Y, LX, LY, RX, RY }` con los handles como offsets.
+    Los puntos van relativos al Center de la máscara (0.5, 0.5), no en 0..1
+    absoluto: un punto dibujado en el centro del visor queda en X=0.
+    """
+    pts = []
+    for x, y in points:
+        pts.append("%s\t{ X = %s, Y = %s, LX = 0, LY = 0, RX = 0, RY = 0 }"
+                   % (ind, round(float(x) - 0.5, 6), round(float(y) - 0.5, 6)))
+    return ("Polyline {\n"
+            "%s\tClosed = true,\n"
+            "%s\tPoints = {\n" % (ind, ind)
+            + ",\n".join(pts) + "\n"
+            "%s\t}\n"
+            "%s}" % (ind, ind))
+
+
+def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
+    """Background relleno con la silueta real de la capa (PolygonMask por subcamino)."""
+    s = lay["shape"]
+    r, g, b = _hex_of(s.get("color"))
+    opacity = float(s.get("opacity", 1.0))
+    paths = [p for p in s.get("paths") or [] if len(p.get("points") or []) >= 3]
+    if not paths:
+        return None
+    # Un solo contorno: Fusion necesita una máscara por contorno y el relleno
+    # solo admite una; los contornos extra se avisan en generate_comp.
+    paths = paths[:1]
+
+    last = name + "Mask"
+    bg_lines = [
+        "\t\t%s = Background {" % name,
+        "\t\t\tCtrlWZoom = false,",
+        "\t\t\tInputs = {",
+        "\t\t\t\tGlobalOut = Input { Value = 149, },",
+        "\t\t\t\tWidth = Input { Value = %d, }," % int(round(fw)),
+        "\t\t\t\tHeight = Input { Value = %d, }," % int(round(fh)),
+        "\t\t\t\tUseFrameFormatSettings = Input { Value = 1, },",
+        "\t\t\t\tTopLeftRed = Input { Value = %s, }," % r,
+        "\t\t\t\tTopLeftGreen = Input { Value = %s, }," % g,
+        "\t\t\t\tTopLeftBlue = Input { Value = %s, }," % b,
+        "\t\t\t\tTopLeftAlpha = Input { Value = %s, }," % opacity,
+        "\t\t\t\tEffectMask = Input {",
+        "\t\t\t\t\tSourceOp = %s," % lua_q(last),
+        "\t\t\t\t\tSource = \"Mask\",",
+        "\t\t\t\t},",
+        "\t\t\t},",
+        "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % pos,
+        "\t\t},",
+    ]
+
+    mask_lines = []
+    # Un Background y una máscara por subcamino: PolylineMask + BezierSpline.
+    # Fusion liga la máscara al spline por `Polyline -> Source = "Value"`.
+    for i, p in enumerate(paths, 1):
+        mname = name + "Mask%d" % i if len(paths) > 1 else name + "Mask"
+        spline = mname + "Polyline"
+        mask_lines.extend([
+            "\t\t%s = PolylineMask {" % mname,
+            "\t\t\tDrawMode = \"InsertAndModify\",",
+            "\t\t\tDrawMode2 = \"InsertAndModify\",",
+            "\t\t\tCtrlWZoom = false,",
+            "\t\t\tInputs = {",
+            "\t\t\t\tFilter = Input { Value = FuID { \"Fast Gaussian\" }, },",
+            "\t\t\t\tMaskWidth = Input { Value = %d, }," % int(round(fw)),
+            "\t\t\t\tMaskHeight = Input { Value = %d, }," % int(round(fh)),
+            "\t\t\t\tPixelAspect = Input { Value = { 1, 1 }, },",
+            "\t\t\t\tUseFrameFormatSettings = Input { Value = 1, },",
+            "\t\t\t\tClippingMode = Input { Value = FuID { \"None\" }, },",
+            "\t\t\t\tPolyline = Input {",
+            "\t\t\t\t\tSourceOp = %s," % lua_q(spline),
+            "\t\t\t\t\tSource = \"Value\",",
+            "\t\t\t\t},",
+            "\t\t\t\tPolyline2 = Input {",
+            "\t\t\t\t\tValue = Polyline {",
+            "\t\t\t\t\t},",
+            "\t\t\t\t\tDisabled = true,",
+            "\t\t\t\t},",
+            "\t\t\t},",
+            "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % (
+                pos[0] - 80 * i, pos[1]),
+            "\t\t},",
+            "\t\t%s = BezierSpline {" % spline,
+            "\t\t\tSplineColor = { Red = 173, Green = 255, Blue = 47 },",
+            "\t\t\tCtrlWZoom = false,",
+            "\t\t\tNameSet = true,",
+            "\t\t\tKeyFrames = {",
+            "\t\t\t\t[0] = { 0, Flags = { Linear = true, LockedY = true }, "
+            "Value = " + _polyline_input(p["points"], ind="\t\t\t\t\t\t") + " }",
+            "\t\t\t},",
+            "\t\t},",
+        ])
+    return "\n".join(bg_lines + mask_lines)
 
 
 # -----------------------------------------------------------------------------
@@ -694,7 +761,18 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
                                                  text_link=link))
             created.append(name)
         elif lay.get("shape"):
-            tools.append(shape_block(lay, fw, fh, name, pos=pos))
+            block = (polygon_shape_block(lay, fw, fh, name, pos=pos)
+                     if lay["shape"].get("paths")
+                     else shape_block(lay, fw, fh, name, pos=pos))
+            if block is None:
+                log("  aviso: la forma %r no tiene contorno válido; queda fuera"
+                    % lay.get("name"))
+                continue
+            if len(lay["shape"].get("paths") or []) > 1:
+                log("  aviso: la forma %r tiene %d contornos; uso el principal"
+                    % (lay.get("name"),
+                       len(lay["shape"]["paths"])))
+            tools.append(block)
             created.append(name)
         else:
             png = os.path.join(outdir, lay["png"])

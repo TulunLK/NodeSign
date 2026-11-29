@@ -582,6 +582,93 @@ class VonkTest(unittest.TestCase):
         self.assertEqual(data["REPRODUCIR"], raro)
 
 
+class SvgShapeTest(unittest.TestCase):
+    """Geometría SVG propia -> PolylineMask nativa (sin depender de FigCraft)."""
+
+    SVG = ('<svg width="10" height="10" viewBox="0 0 10 10">'
+           '<g><path transform="translate(1 1)" d="M0 0L8 0L8 8L0 8Z" '
+           'fill="#FF0000"/></g></svg>')
+
+    def test_parse_path_cuadrado(self):
+        from d2f.svgpath import parse_path
+        sub = parse_path("M0 0L10 0L10 10L0 10Z")
+        self.assertEqual(len(sub), 1)
+        self.assertTrue(sub[0]["closed"])
+        self.assertEqual(sub[0]["points"][0], (0.0, 0.0))
+        self.assertEqual(len(sub[0]["points"]), 4)
+
+    def test_svg_geometry_con_transform(self):
+        from d2f.svgpath import svg_geometry
+        geo = svg_geometry(self.SVG)
+        self.assertEqual(len(geo["paths"]), 1)
+        p = geo["paths"][0]
+        self.assertEqual(p["fill"], "#FF0000")
+        xs = [x for x, _ in p["points"]]
+        self.assertAlmostEqual(min(xs), 1.0)
+        self.assertAlmostEqual(max(xs), 9.0)
+
+    def test_to_comp_y_invertida(self):
+        from d2f.svgpath import to_comp
+        pts = to_comp([(0, 0), (10, 10)], (100, 200, 10, 10), 100.0, 400.0)
+        self.assertAlmostEqual(pts[0][0], 1.0)   # x = (100+0)/100
+        self.assertAlmostEqual(pts[0][1], 0.5)   # y = 1-(200+0)/400
+        self.assertAlmostEqual(pts[1][1], 0.475)  # y = 1-210/400
+
+    def test_comp_con_poligono(self):
+        manifest = {
+            "source": {"frame_name": "Slide"},
+            "frame": {"width": 1920.0, "height": 1080.0},
+            "layers": [{
+                "name": "Star", "z": 0, "opacity": 1.0,
+                "width": 100.0, "height": 100.0,
+                "center_x": 960.0, "center_y": 540.0, "rotation_deg": 0.0,
+                "figma_type": "STAR", "blend_mode": "normal",
+                "shape": {"type": "STAR", "color": "#D9D9D9@100%",
+                          "corner_radius": 0.0,
+                          "paths": [{"closed": True, "points": [
+                              [0.4, 0.45], [0.6, 0.45], [0.5, 0.6]]}]},
+            }],
+        }
+        with tempfile.TemporaryDirectory() as out:
+            path = generate_comp(manifest, out, log=lambda m: None)
+            with open(path) as f:
+                text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertIn("Star = Background {", text)
+        self.assertIn("StarMask = PolylineMask {", text)
+        self.assertIn("StarMaskPolyline = BezierSpline {", text)
+        self.assertIn('Source = "Value"', text)
+        self.assertIn("Closed = true", text)
+        self.assertIn("LX = 0, LY = 0, RX = 0, RY = 0", text)
+        self.assertIn("X = -0.1, Y = -0.05", text)
+        # los puntos van relativos al Center de la máscara (0.5, 0.5)
+        self.assertIn("X = %s" % round(0.4 - 0.5, 6), text)
+        self.assertIn('SourceOp = "StarMask"', text)
+        self.assertIn('Source = "Mask"', text)
+        self.assertNotIn('source = "Mask"', text)
+        self.assertIn('ActiveTool = "Star"', text)
+        self.assertNotIn("Loader", text)
+
+    def test_poligono_sin_puntos_avisa(self):
+        manifest = {
+            "source": {"frame_name": "Slide"},
+            "frame": {"width": 1920.0, "height": 1080.0},
+            "layers": [{"name": "Rota", "z": 0, "opacity": 1.0,
+                        "width": 10.0, "height": 10.0,
+                        "center_x": 100.0, "center_y": 100.0,
+                        "rotation_deg": 0.0, "figma_type": "POLYGON",
+                        "blend_mode": "normal",
+                        "shape": {"type": "POLYGON", "color": "#FFFFFF@100%",
+                                  "corner_radius": 0.0,
+                                  "paths": [{"closed": True,
+                                             "points": [[0.1, 0.1]]}]}}],
+        }
+        with tempfile.TemporaryDirectory() as out:
+            avisos = []
+            generate_comp(manifest, out, log=avisos.append)
+        self.assertTrue(any("no tiene contorno" in a for a in avisos))
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')

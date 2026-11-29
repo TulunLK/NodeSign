@@ -147,6 +147,19 @@ no está instalado, se avisa y los textos salen horneados como siempre.
 
 En la app GTK4 es la casilla **"Enlazar a JSON (Vonk)"** junto a "Efecto de capa".
 
+### Formas vectoriales nativas
+
+Las formas con relleno sólido no salen como PNG: se reconstruyen con geometría de Fusion,
+así que el color y el contorno quedan editables y la resolución es infinita.
+
+- **Rectángulo / elipse** → `Background` + `RectangleMask` / `EllipseMask` (con
+  `CornerRadius` cuando el diseño lo trae).
+- **Polígono, estrella, vector, línea y flecha** → la capa se exporta a SVG con
+  `figcraft-cli export --format svg` (el archivo queda en `capas/<nn>_<nombre>.svg`) y el
+  contorno se convierte en `PolylineMask` + `BezierSpline` (puntos relativos al `Center`
+  de la máscara, segmentos rectos), con el `Background` de relleno enganchado por
+  `EffectMask`.
+
 ## Qué genera
 
 ```
@@ -207,6 +220,8 @@ Los nombres de nodo son los de tus capas, con espacios reemplazados por `_`
   consulta en línea: solo se ven sus macros cuando están instaladas en el equipo.
 - **`--vonk`** requiere Vonk Ultra y escribe un JSON **plano**: `jsonutils.get` no
   resuelve rutas anidadas, así que no se enlaza el `manifest.json` directamente.
+- **Formas con varios contornos** (un booleano con huecos, por ejemplo): hoy se emite
+  solo el contorno principal; los demás se avisan por consola.
 - Depende de **FigCraft en runtime** para leer los archivos locales.
 - FigCraft **hornea el fondo** en las capas que tienen `backgroundBlur`; el script lo
   detecta, limpia los efectos antes de exportar y por eso genera `_mask.png` + el tinte

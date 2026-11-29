@@ -3,7 +3,12 @@ import json
 import os
 import re
 
+from .svgpath import simplify, svg_geometry, to_comp
+
 CONTAINERS = {"FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "SECTION"}
+
+# Formas con relleno sólido que se emiten como geometría nativa de Fusion
+SHAPE_TYPES = ("RECTANGLE", "ELLIPSE", "POLYGON", "STAR", "VECTOR", "LINE", "ARROW")
 
 
 def slug(name, used):
@@ -38,6 +43,25 @@ def glass_effect(node):
 
 def image_fills(node):
     return [f for f in visible_fills(node) if f.get("type") == "image"]
+
+
+def _svg_paths(m, node_id, dest, box, fw, fh):
+    """Exporta la capa a SVG y devuelve sus subcaminos en coordenadas del comp."""
+    out = m.call("export", ids=[node_id], format="svg",
+                 includeBoundingBox=True, path=dest)
+    if isinstance(out, str):
+        raise RuntimeError("figcraft-cli no pudo exportar el SVG de la capa:\n%s" % out)
+    with open(dest, encoding="utf-8") as f:
+        geo = svg_geometry(f.read())
+    paths = []
+    for p in geo["paths"]:
+        pts = to_comp(p["points"],
+                      (box["x"], box["y"], box["width"], box["height"]), fw, fh)
+        pts = simplify(pts, 0.0008)
+        if len(pts) >= 3:
+            paths.append({"points": [[round(x, 6), round(y, 6)] for x, y in pts],
+                          "closed": p["closed"]})
+    return paths
 
 
 def collect_units(m, frame_id):
@@ -194,7 +218,7 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
         }
 
         glass = glass_effect(node)
-        if node.get("type") in ("RECTANGLE", "ELLIPSE") and not glass and not image_fills(node):
+        if node.get("type") in SHAPE_TYPES and not glass and not image_fills(node):
             fills = visible_fills(node)
             solid_fill = next((f for f in fills if f.get("type") == "solid"), None)
             if solid_fill:
@@ -203,6 +227,10 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
                     "color": _color_at(fills) or "#FFFFFF@100%",
                     "corner_radius": node.get("cornerRadius", 0.0) or 0.0,
                 }
+                svg_rel = "capas/%02d_%s.svg" % (z + 1, name)
+                if node.get("type") not in ("RECTANGLE", "ELLIPSE"):
+                    entry["shape"]["paths"] = _svg_paths(
+                        m, nid, os.path.join(outdir, svg_rel), b, fw, fh)
                 # Las formas vectoriales no necesitan exportar PNG de raster
                 if os.path.exists(png_abs):
                     os.remove(png_abs)
@@ -213,7 +241,7 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
         if cr:
             entry["corner_radius"] = cr
 
-        elif node.get("type") == "TEXT":
+        if node.get("type") == "TEXT":
             fills = visible_fills(node)
             entry["text"] = {
                 "content": node.get("characters") or "",
