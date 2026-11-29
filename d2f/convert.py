@@ -4,8 +4,9 @@ import os
 import subprocess
 
 from .mcp import find_cli
+from .prism import run_prism
 
-SUPPORTED = (".figcraft", ".penpot", ".fig", ".json")
+SUPPORTED = (".figcraft", ".penpot", ".fig", ".json", ".zip")
 
 
 def run_cli(*args):
@@ -72,6 +73,13 @@ def normalize(src, workdir):
                 "Falta la carpeta 'images/' junto a %s.\n"
                 "Sin ella FigCraft exporta un placeholder de rayas grises sin avisar.\n"
                 "Descargá las imágenes del archivo de Figma y volvé a intentar." % src)
+    if ext == ".zip":
+        # Se asume que es una exportación de Prism
+        run_prism(os.path.abspath(src), workdir)
+        # Retornar una estructura simulada o el directorio para que el pipeline continúe
+        frame_name = os.path.splitext(os.path.basename(src))[0]
+        return workdir, frame_name
+
     out = os.path.join(workdir, os.path.splitext(os.path.basename(src))[0] + ".figcraft")
     run_cli("convert", os.path.abspath(src), out)
     return out, os.path.splitext(os.path.basename(src))[0]

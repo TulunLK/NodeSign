@@ -73,6 +73,7 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--page NOMBRE` | elige la página |
 | `-o, --out DIR` | carpeta de salida (por defecto `~/Documentos/MotionGraphic/design2fusion/<frame>`) |
 | `--scale N` | escala de las capas PNG (1 por defecto; `--scale 2` para 2x) |
+| `--prism` | (Automático) Se activa al pasar un `.zip`, usa `prism2fusion` para procesar exportaciones de Figma Prism |
 | `--no-comp` | no genera el `.comp` |
 | `--no-kit` | no genera el kit de `.setting` |
 | `--json` | imprime el resultado como JSON (útil para scripts) |
