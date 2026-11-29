@@ -862,7 +862,8 @@ def shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
     angle = eff.get("angle")
     if angle is None:
         # Figma crece hacia abajo: se invierte para el angulo de Fusion
-        angle = math.degrees(math.atan2(-dy, dx)) % 360.0
+        # Fusion mide el ángulo en pantalla (horario, Y hacia abajo), igual que Figma
+        angle = math.degrees(math.atan2(dy, dx)) % 360.0
     vals = dict(SHADOW_DEFAULTS)
     vals.update({
         "shadowStrength": round(a, 4),
