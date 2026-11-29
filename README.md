@@ -222,6 +222,12 @@ Los nombres de nodo son los de tus capas, con espacios reemplazados por `_`
   resuelve rutas anidadas, así que no se enlaza el `manifest.json` directamente.
 - **Formas con varios contornos** (un booleano con huecos, por ejemplo): hoy se emite
   solo el contorno principal; los demás se avisan por consola.
+- **Krokodove no se emite.** Sus tools (`KD_Bevel`, `KD_Extrude`, `KD_ShapeWriteOn`…)
+  construyen sus entradas en runtime: no exponen el `EffectMask` de Fusion ni aceptan
+  la conexión `Input`/`Source` que escribe un `.comp`, y los parámetros van por IDs que
+  no aparecen en el binario ni en ningún comp del equipo. Probado en Resolve 21: el nodo
+  carga sin warnings pero la salida queda negra y el Inspector conserva sus defaults, así
+  que el generador no los emite. Para usarlos hay que insertarlos a mano en Fusion.
 - Depende de **FigCraft en runtime** para leer los archivos locales.
 - FigCraft **hornea el fondo** en las capas que tienen `backgroundBlur`; el script lo
   detecta, limpia los efectos antes de exportar y por eso genera `_mask.png` + el tinte
