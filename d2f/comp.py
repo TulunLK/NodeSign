@@ -224,17 +224,14 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
 
 
 # -----------------------------------------------------------------------------
-# Presets de texto tomados de Reactor
-#
-# No se redistribuyen las macros: se leen del equipo donde el usuario ya las
-# instaló con Reactor (o desde la carpeta de macros de Resolve) y se inyecta su
-# GroupOperator en el .comp, con los valores de la capa. Así el texto llega con
-# animación de entrada y una página "Controls" ordenada.
+# Presets de macros (Reactor / Resolve)
 # -----------------------------------------------------------------------------
-TEXT_ANIM_PRESETS = {
-    "scale-in": "Scale In",
-    "letter-slide": "Letter Slide Up + Fade Bounce",
+MACRO_PRESETS = {
+    "scale-in": {"file": "Scale In", "kind": "TextPlus", "target": "Template"},
+    "letter-slide": {"file": "Letter Slide Up + Fade Bounce", "kind": "TextPlus", "target": "Template"},
+    "neo-glow": {"file": "Neo Glow - Starter Pack", "kind": "MacroOperator", "target": "NGBM"},
 }
+TEXT_ANIM_PRESETS = {k: v["file"] for k, v in MACRO_PRESETS.items() if k != "neo-glow"}
 
 MACRO_DIRS = (
     "~/.local/share/DaVinciResolve/Fusion/Macros",
@@ -246,9 +243,10 @@ MACRO_DIRS = (
 
 def find_macro(preset):
     """Ruta del .setting del preset, o None si no está instalado."""
-    fname = TEXT_ANIM_PRESETS.get(preset)
-    if not fname:
+    conf = MACRO_PRESETS.get(preset)
+    if not conf:
         return None
+    fname = conf["file"]
     for d in MACRO_DIRS:
         root = os.path.expanduser(d)
         if not os.path.isdir(root):

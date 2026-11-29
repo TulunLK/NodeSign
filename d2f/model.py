@@ -193,6 +193,7 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
             "png_rect": {"x": b["x"], "y": b["y"], "w": b["width"], "h": b["height"]},
         }
 
+        glass = glass_effect(node)
         if node.get("type") in ("RECTANGLE", "ELLIPSE") and not glass and not image_fills(node):
             fills = visible_fills(node)
             solid_fill = next((f for f in fills if f.get("type") == "solid"), None)
@@ -212,7 +213,7 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
         if cr:
             entry["corner_radius"] = cr
 
-        if node.get("type") == "TEXT":
+        elif node.get("type") == "TEXT":
             fills = visible_fills(node)
             entry["text"] = {
                 "content": node.get("characters") or "",

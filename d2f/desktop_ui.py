@@ -408,11 +408,12 @@ class MainWindow(Adw.ApplicationWindow):
         anim_label = Gtk.Label(label="Animación de texto")
         anim_label.add_css_class("opt-label")
         anim_label.set_halign(Gtk.Align.START)
-        self.anim_ids = ["none", "scale-in", "letter-slide"]
+        self.anim_ids = ["none", "scale-in", "letter-slide", "neo-glow"]
         self.anim_dd = Gtk.DropDown.new_from_strings([
             "Sin animación",
             "Entrada (Reactor: Scale In)",
             "Letra a letra (Reactor: Letter Slide)",
+            "Efecto (Reactor: Neo Glow)",
         ])
         anim_box.append(anim_label)
         anim_box.append(self.anim_dd)
