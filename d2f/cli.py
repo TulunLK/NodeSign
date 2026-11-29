@@ -11,7 +11,9 @@ import tempfile
 # Imports compatibles con pyinstaller (standalone) y módulo normal
 try:
     from . import __version__
-    from .comp import TEXT_ANIM_PRESETS, generate_comp
+    from .comp import (EFFECT_PRESETS, MACRO_PRESETS, TEXT_ANIM_PRESETS,
+                       available_presets, generate_comp, macro_controls,
+                       macro_param_index)
     from .convert import info, normalize, pick_frame
     from .mcp import MCP
     from .model import build_manifest
@@ -20,7 +22,9 @@ except ImportError:
     # Modo standalone (pyinstaller)
     import d2f
     __version__ = d2f.__version__
-    from d2f.comp import TEXT_ANIM_PRESETS, generate_comp
+    from d2f.comp import (EFFECT_PRESETS, MACRO_PRESETS, TEXT_ANIM_PRESETS,
+                          available_presets, generate_comp, macro_controls,
+                          macro_param_index)
     from d2f.convert import info, normalize, pick_frame
     from d2f.mcp import MCP
     from d2f.model import build_manifest
@@ -40,7 +44,8 @@ def looks_like_figma(src):
         re.fullmatch(r"[A-Za-z0-9]{20,24}", src) is not None)
 
 
-def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none"):
+def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
+           effect="none", effect_params=None):
     """Delega en figma2fusion (API REST de Figma) y emite comp/kit propios."""
     exe = shutil.which("figma2fusion") or os.path.expanduser("~/.local/bin/figma2fusion")
     if not os.path.exists(exe):
@@ -65,7 +70,8 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none"):
         outdir = os.path.abspath(out or os.path.join(OUT_BASE, _safe(name)))
         shutil.copytree(tmp, outdir, dirs_exist_ok=True)
 
-    comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim)
+    comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim,
+                          effect=effect, effect_params=effect_params)
             if make_comp else None)
     kit = write_kit(outdir) if make_kit else []
     fr = manifest["frame"]
@@ -86,12 +92,14 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none"):
 
 
 def convert(src, frame=None, page=None, out=None, scale=1.0,
-            make_comp=True, make_kit=True, log=None, text_anim="none"):
+            make_comp=True, make_kit=True, log=None, text_anim="none",
+            effect="none", effect_params=None):
     """Convierte un archivo de diseño en capas + manifest + comp + kit."""
     log = log or (lambda m: None)
     if looks_like_figma(src):
         return _figma(src, frame, out, scale, make_comp, make_kit, log,
-                      text_anim=text_anim)
+                      text_anim=text_anim, effect=effect,
+                      effect_params=effect_params)
     with tempfile.TemporaryDirectory(prefix="d2f-") as tmp:
         log("normalizando %s" % src)
         path, _label = normalize(src, tmp)
@@ -106,7 +114,8 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
         with MCP() as m:
             manifest, warnings = build_manifest(m, path, fr, outdir, scale=scale)
 
-        comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim)
+        comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim,
+                          effect=effect, effect_params=effect_params)
             if make_comp else None)
         kit = write_kit(outdir) if make_kit else []
         return {
@@ -138,6 +147,56 @@ def _print(res):
         print("aviso   : %s" % w)
 
 
+def _parse_effect_params(pairs):
+    """['Intensity=0.4', 'GlowOnly=true'] -> {'Intensity': 0.4, ...}"""
+    out = {}
+    for p in pairs or []:
+        if "=" not in p:
+            raise ValueError("--effect-param espera CLAVE=VALOR, recibí %r" % p)
+        k, v = p.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if v.lower() in ("true", "false"):
+            out[k] = v.lower() == "true"
+            continue
+        try:
+            out[k] = float(v) if ("." in v or "e" in v.lower()) else int(v)
+        except ValueError:
+            out[k] = v
+    return out
+
+
+def _print_macros():
+    presets = available_presets()
+    print("%-14s %-6s %s" % ("PRESET", "ROL", "RUTA"))
+    for p in presets:
+        print("%-14s %-6s %s" % (p["preset"], p["role"],
+                                 p["path"] or "FALTA (%s.setting)" % p["file"]))
+    if any(not p["path"] for p in presets):
+        print("\nInstalá las macros faltantes desde Reactor (Workspace → Reactor)"
+              " o copiá el .setting a ~/.local/share/DaVinciResolve/Fusion/Macros/")
+
+
+def _print_macro_params(preset):
+    if preset not in MACRO_PRESETS:
+        print("error: preset desconocido %r (usa: %s)"
+              % (preset, ", ".join(sorted(MACRO_PRESETS))), file=sys.stderr)
+        return 2
+    idx = macro_param_index(preset)
+    if not idx:
+        print("error: %r no está instalada; no hay controles que listar"
+              % preset, file=sys.stderr)
+        return 1
+    print("%s — %s" % (preset, MACRO_PRESETS[preset]["file"]))
+    for name, d in sorted(idx.items()):
+        extra = ""
+        if "default" in d:
+            extra += "  default=%s" % d["default"]
+        if "minscale" in d and "maxscale" in d:
+            extra += "  rango=[%s, %s]" % (d["minscale"], d["maxscale"])
+        print("  %-22s -> %s.%s%s" % (name, d["tool"], d["input"], extra))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="design2fusion",
@@ -156,6 +215,15 @@ def main(argv=None):
     ap.add_argument("--text-anim", choices=["none"] + sorted(TEXT_ANIM_PRESETS),
                     default="none",
                     help="animación de los textos del .comp (macros de Reactor)")
+    ap.add_argument("--effect", choices=["none", "auto"] + sorted(EFFECT_PRESETS),
+                    default="none",
+                    help="macro de efectos por capa ('auto' según el diseño)")
+    ap.add_argument("--effect-param", action="append", metavar="CLAVE=VALOR",
+                    default=[], help="sobrescribe un control de la macro (repetible)")
+    ap.add_argument("--check-macros", action="store_true",
+                    help="lista los presets de Reactor y si están instalados")
+    ap.add_argument("--list-macro-params", metavar="PRESET",
+                    help="índice de controles expuestos de una macro")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -170,14 +238,32 @@ def main(argv=None):
         except ImportError:
             from d2f.desktop_ui import main
         return main()
+    if a.check_macros:
+        _print_macros()
+        return 0
+    if a.list_macro_params:
+        return _print_macro_params(a.list_macro_params)
     if not a.src:
         ap.error("falta el archivo de entrada")
+
+    try:
+        effect_params = _parse_effect_params(a.effect_param)
+    except ValueError as e:
+        ap.error(str(e))
+    if effect_params and a.effect not in ("none", "auto"):
+        disponibles = macro_controls(a.effect)
+        desconocidos = set(effect_params) - set(disponibles)
+        if desconocidos:
+            ap.error("--effect-param: %s no existe en %r (disponibles: %s)"
+                     % (", ".join(sorted(desconocidos)), a.effect,
+                        ", ".join(sorted(disponibles)) or "ninguno"))
 
     try:
         res = convert(a.src, a.frame, a.page, a.out, a.scale,
                       not a.no_comp, not a.no_kit,
                       log=lambda m: print(m, file=sys.stderr),
-                      text_anim=a.text_anim)
+                      text_anim=a.text_anim,
+                      effect=a.effect, effect_params=effect_params)
     except (RuntimeError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

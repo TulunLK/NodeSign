@@ -81,11 +81,12 @@ class CompTest(unittest.TestCase):
         self.assertIn("Panel = Loader", text)
         self.assertIn("REPRODUCIR = TextPlus", text)
         self.assertIn('FormatID = Input { Value = "OpenEXRFormat" }', text)
-        # nada cableado
+        # nada de estructura global cableada (no Merge ni MediaIn), pero sí SoftGlow para vidrios
         self.assertNotIn("Merge", text)
         self.assertNotIn("MediaIn", text)
         self.assertNotIn("Bitmap", text)
-        self.assertNotIn("SourceOp", text)
+        self.assertIn("PanelSoftGlow = SoftGlow", text)
+        self.assertIn('Input = Input { SourceOp = "Panel", Source = "Output" }', text)
         self.assertIn('ActiveTool = "Panel"', text)
         # el EXR sale a tamaño de frame, ya posicionado
         exr = os.path.join(self.dir, "fusion", "01_panel.exr")
@@ -107,6 +108,103 @@ class CompTest(unittest.TestCase):
         # centro normalizado de la capa de texto
         self.assertIn("0.521354", text)
         self.assertIn("0.789815", text)
+
+    def test_efecto_sobre_loader(self):
+        install_macro(self, "Neo Glow - Starter Pack.setting", NEO_MACRO)
+        path = generate_comp(self.manifest, self.dir, log=lambda m: None,
+                             effect="neo-glow")
+        with open(path) as f:
+            text = f.read()
+        self.assertTrue(balanced(text), "llaves desbalanceadas en el .comp")
+        self.assertIn("PanelNeoGlow = MacroOperator {", text)
+        self.assertIn('Input = Input { SourceOp = "Panel", Source = "Output" }',
+                      text)
+        # el nodo principal sigue siendo el activo
+        self.assertIn('ActiveTool = "Panel"', text)
+
+    def test_auto_detecta_glow(self):
+        install_macro(self, "Neo Glow - Starter Pack.setting", NEO_MACRO)
+        manifest = json.loads(json.dumps(self.manifest))
+        manifest["layers"][0]["effects"] = [{"type": "glow", "radius": 4}]
+        path = generate_comp(manifest, self.dir, log=lambda m: None,
+                             effect="auto")
+        with open(path) as f:
+            text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertIn("PanelNeoGlow = MacroOperator {", text)
+        # la capa de texto no trae efectos en el diseño
+        self.assertNotIn("REPRODUCIRNeoGlow", text)
+
+    def test_efecto_ausente_avisa(self):
+        d = tempfile.mkdtemp(prefix="d2f-vacio-")
+        self.addCleanup(shutil.rmtree, d, True)
+        import d2f.comp as C
+        old = C.MACRO_DIRS
+        C.MACRO_DIRS = (d,)
+        self.addCleanup(setattr, C, "MACRO_DIRS", old)
+        avisos = []
+        path = generate_comp(self.manifest, self.dir, log=avisos.append,
+                             effect="neo-glow")
+        with open(path) as f:
+            text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertNotIn("PanelNeoGlow", text)
+        self.assertTrue(any("no está instalado" in a for a in avisos))
+
+
+def install_macro(case, filename, text):
+    """Instala un .setting falso en un MACRO_DIRS temporal."""
+    import d2f.comp as C
+    d = tempfile.mkdtemp(prefix="d2f-macro-")
+    case.addCleanup(shutil.rmtree, d, True)
+    os.makedirs(os.path.join(d, "Macros"))
+    with open(os.path.join(d, "Macros", filename), "w") as f:
+        f.write(text)
+    old = C.MACRO_DIRS
+    C.MACRO_DIRS = (d,)
+    case.addCleanup(setattr, C, "MACRO_DIRS", old)
+    return C
+
+
+NEO_MACRO = """{
+\tTools = ordered() {
+\t\tNeoGlow = MacroOperator {
+\t\t\tCtrlWZoom = false,
+\t\t\tInputs = ordered() {
+\t\t\t\tMainInput1 = InstanceInput { SourceOp = "PipeRouter1", Source = "Input", },
+\t\t\t\tIntensity = InstanceInput { SourceOp = "NGBC", Source = "Gain", Default = 0.15, },
+\t\t\t\tRadius = InstanceInput { SourceOp = "MasterBlur", Source = "Radius", Default = 1, MinScale = 0.1, MaxScale = 3, },
+\t\t\t},
+\t\t\tOutputs = { MainOutput1 = InstanceOutput { SourceOp = "Final", Source = "Output", } },
+\t\t\tTools = ordered() {
+\t\t\t\tPipeRouter1 = PipeRouter {
+\t\t\t\t\tCtrlWShown = false,
+\t\t\t\t\tViewInfo = PipeRouterInfo { Pos = { 0, 0 } },
+\t\t\t\t},
+\t\t\t\tNGBC = BrightnessContrast {
+\t\t\t\t\tInputs = {
+\t\t\t\t\t\tGain = Input { Value = 1, },
+\t\t\t\t\t},
+\t\t\t\t\tViewInfo = OperatorInfo { Pos = { 0, 60 } },
+\t\t\t\t},
+\t\t\t\tMasterBlur = Blur {
+\t\t\t\t\tInputs = {
+\t\t\t\t\t\tRadius = Input { Value = 1, },
+\t\t\t\t\t},
+\t\t\t\t\tViewInfo = OperatorInfo { Pos = { 0, 120 } },
+\t\t\t\t},
+\t\t\t\tFinal = Merge {
+\t\t\t\t\tInputs = {
+\t\t\t\t\t\tBackground = Input { SourceOp = "MasterBlur", Source = "Output", },
+\t\t\t\t\t},
+\t\t\t\t\tViewInfo = OperatorInfo { Pos = { 0, 180 } },
+\t\t\t\t},
+\t\t\t}
+\t\t}
+\t},
+\tActiveTool = "NeoGlow"
+}
+"""
 
 
 class PresetTest(unittest.TestCase):
@@ -197,6 +295,42 @@ class PresetTest(unittest.TestCase):
         self.assertTrue(balanced(text))
         self.assertIn("REPRODUCIR = TextPlus", text)
         self.assertTrue(any("no está instalado" in a for a in avisos))
+
+
+class MacroInjectTest(unittest.TestCase):
+    """Inyección de una macro de efectos (MacroOperator) de Reactor."""
+
+    LAYER = {"name": "Panel", "center_x": 1001.0, "center_y": 227.0,
+             "rotation_deg": 0, "png": "capas/01_panel.png",
+             "png_rect": {"x": 0, "y": 0, "w": 1, "h": 1}}
+
+    def test_conecta_y_parametriza(self):
+        C = install_macro(self, "Neo Glow - Starter Pack.setting", NEO_MACRO)
+        block = C.inject_macro("neo-glow", self.LAYER, 1920.0, 1080.0,
+                               "PanelNeoGlow", source="Panel",
+                               params={"Intensity": 0.4})
+        self.assertIsNotNone(block)
+        self.assertTrue(balanced(block), "llaves desbalanceadas")
+        self.assertTrue(block.lstrip("\t").startswith(
+            "PanelNeoGlow = MacroOperator {"))
+        # la entrada de imagen se cablea en el tool interno del InstanceInput
+        self.assertIn('Input = Input { SourceOp = "Panel", Source = "Output" }',
+                      block)
+        self.assertIn("Gain = Input { Value = 0.4 }", block)
+        # el mapeo del macro queda intacto
+        self.assertIn("Intensity = InstanceInput", block)
+        self.assertIn("Radius = Input { Value = 1, }", block)
+
+    def test_macro_controls(self):
+        C = install_macro(self, "Neo Glow - Starter Pack.setting", NEO_MACRO)
+        self.assertEqual(C.macro_controls("neo-glow"),
+                         {"MainInput1": ("PipeRouter1", "Input"),
+                          "Intensity": ("NGBC", "Gain"),
+                          "Radius": ("MasterBlur", "Radius")})
+        idx = C.macro_param_index("neo-glow")
+        self.assertEqual(idx["Intensity"]["default"], 0.15)
+        self.assertEqual(idx["Radius"]["minscale"], 0.1)
+        self.assertEqual(idx["Radius"]["maxscale"], 3.0)
 
 
 class UtilTest(unittest.TestCase):

@@ -36,7 +36,7 @@ def node_name(name, used=None):
 
 
 def tool_block(name, kind, values=None, conns=None, pos=(0, 0)):
-    lines = ["\t\t%s = %s {" % (name, kind), "\t\t\tInputs = {"]
+    lines = ["\t\t%s = %s {" % (name, kind), "\t\t\tCtrlWZoom = false,", "\t\t\tInputs = {"]
     for k, v in (values or {}).items():
         if v is None:
             continue
@@ -227,11 +227,16 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
 # Presets de macros (Reactor / Resolve)
 # -----------------------------------------------------------------------------
 MACRO_PRESETS = {
-    "scale-in": {"file": "Scale In", "kind": "TextPlus", "target": "Template"},
-    "letter-slide": {"file": "Letter Slide Up + Fade Bounce", "kind": "TextPlus", "target": "Template"},
-    "neo-glow": {"file": "Neo Glow - Starter Pack", "kind": "MacroOperator", "target": "NGBM"},
+    "scale-in": {"file": "Scale In", "role": "text"},
+    "letter-slide": {"file": "Letter Slide Up + Fade Bounce", "role": "text"},
+    "neo-glow": {"file": "Neo Glow - Starter Pack", "role": "effect"},
 }
-TEXT_ANIM_PRESETS = {k: v["file"] for k, v in MACRO_PRESETS.items() if k != "neo-glow"}
+TEXT_ANIM_PRESETS = {k: v["file"] for k, v in MACRO_PRESETS.items()
+                     if v["role"] == "text"}
+EFFECT_PRESETS = {k: v["file"] for k, v in MACRO_PRESETS.items()
+                  if v["role"] == "effect"}
+# tipo de efecto del diseño -> preset (autodetección con --effect auto)
+AUTO_EFFECTS = (("glow", "neo-glow"),)
 
 MACRO_DIRS = (
     "~/.local/share/DaVinciResolve/Fusion/Macros",
@@ -279,18 +284,48 @@ def _tool_span(s, kind, name):
     return m.start(1), _span(s, m.start(1))[1]
 
 
+def _named_span(s, name):
+    """(ini, fin) del tool `name = Tipo { ... }` sea del tipo que sea."""
+    m = re.search(r"(?m)^[ \t]*(%s = [A-Za-z_]\w* \{)" % re.escape(name), s)
+    if not m:
+        return None
+    return m.start(1), _span(s, m.start(1))[1]
+
+
+def _lua_value(v):
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, (int, float)):
+        return "%s" % v
+    return lua_q(str(v))
+
+
 def _upsert_input(tool, key, expr):
-    """Reemplaza `key = Input {...}` o lo agrega a la tabla Inputs del tool."""
-    m = re.search(r"(?m)^([ \t]*)%s = Input \{" % re.escape(key), tool)
+    """Reemplaza `key = Input {...}` o lo agrega a la tabla Inputs del tool.
+
+    Acepta `Inputs = {` y `Inputs = ordered() {` (las macros usan la segunda) y
+    crea la tabla si el tool no la tiene (p. ej. un PipeRouter vacío).
+    """
+    m = re.search(r"(?m)^([ \t]*)%s = (?:Instance)?Input \{" % re.escape(key), tool)
     if m:
         j = _span(tool, m.start())[1]
         tail = j + 1 if tool[j:j + 1] == "," else j
         return (tool[:m.start()]
                 + "%s%s = Input { %s }," % (m.group(1), key, expr)
                 + tool[tail:])
-    im = re.search(r"(?m)^([ \t]*)Inputs = \{", tool)
+    im = re.search(r"(?m)^([ \t]*)Inputs = (?:ordered\(\) )?\{", tool)
     if not im:
-        return tool
+        # tool sin tabla Inputs: se la creamos justo después del encabezado
+        head = re.search(r"(?m)^[ \t]*[A-Za-z_]\w* = [A-Za-z_]\w* \{", tool)
+        if not head:
+            return tool
+        line = tool.index("\n", head.end()) + 1
+        ind = re.match(r"^[ \t]*", tool).group(0)
+        return (tool[:line]
+                + ind + "\tInputs = {\n"
+                + ind + "\t\t%s = Input { %s },\n" % (key, expr)
+                + ind + "\t},\n"
+                + tool[line:])
     close = _span(tool, im.start())[1] - 1
     line = tool.rfind("\n", 0, close) + 1
     # el input anterior puede ser el último y no llevar coma: se la agregamos
@@ -315,20 +350,104 @@ def _drop_input(tool, key):
     return tool[:m.start()] + tool[tool.index("\n", j) + 1:]
 
 
-def anim_text_block(preset, lay, fw, fh, name):
-    """GroupOperator del preset con los valores de la capa, o None."""
+def available_presets():
+    """Presets conocidos con su ruta instalada (o None si falta)."""
+    return [{"preset": k, "file": v["file"], "role": v["role"],
+             "path": find_macro(k)}
+            for k, v in sorted(MACRO_PRESETS.items())]
+
+
+def _macro_block(preset, name):
+    """(bloque renombrado, tipo) de la macro, o None si no está instalada."""
     path = find_macro(preset)
     if not path:
         return None
     with open(path, encoding="utf-8") as f:
         src = f.read()
-    m = re.search(r"(?m)^([ \t]*)([A-Za-z_]\w* = GroupOperator \{)", src)
+    m = re.search(r"(?m)^([ \t]*)([A-Za-z_]\w* = (GroupOperator|MacroOperator) \{)", src)
     if not m:
         return None
     indent = m.group(1)
     group = src[m.start(2):_span(src, m.start(2))[1]]
     # los tools internos viven en el ámbito del grupo: solo cambia su nombre
     group = indent + name + group[group.index(" ="):]
+    return group, m.group(3)
+
+
+def macro_param_index(preset):
+    """Índice de controles expuestos: nombre -> {tool, input, default, min, max}.
+
+    Es lo que la macro ofrece en su página "Controls": el "Atom to Markdown"
+    hecho a mano sobre los InstanceInput del .setting.
+    """
+    path = find_macro(preset)
+    if not path:
+        return {}
+    with open(path, encoding="utf-8") as f:
+        src = f.read()
+    m = re.search(r"(?m)^[ \t]*Inputs = ordered\(\) \{", src)
+    if not m:
+        return {}
+    a, b = _span(src, m.start())
+    block = src[a:b]
+    out = {}
+    for im in re.finditer(r"(?m)^[ \t]*([A-Za-z_]\w*) = InstanceInput \{", block):
+        s, e = _span(block, im.start())
+        body = block[s:e]
+        d = {}
+        for key in ("SourceOp", "Source"):
+            km = re.search(r'%s = "([^"]*)"' % key, body)
+            if km:
+                d[key.lower()] = km.group(1)
+        for key in ("Default", "MinScale", "MaxScale"):
+            km = re.search(r"%s = ([-\d.]+)" % key, body)
+            if km:
+                d[key.lower()] = float(km.group(1))
+        if "sourceop" in d and "source" in d:
+            d["tool"], d["input"] = d.pop("sourceop"), d.pop("source")
+            out[im.group(1)] = d
+    return out
+
+
+def macro_controls(preset):
+    """{control expuesto: (tool interno, input)} de los InstanceInput del macro."""
+    return {k: (v["tool"], v["input"])
+            for k, v in macro_param_index(preset).items()}
+
+
+def inject_macro(preset, lay, fw, fh, name, source=None, params=None):
+    """Macro de Reactor con los valores de la capa; None si no está instalada.
+
+    `source` conecta la entrada de imagen (MainInput1) al output de ese nodo;
+    `params` sobrescribe controles expuestos (p. ej. {"Intensity": 0.4}).
+    """
+    got = _macro_block(preset, name)
+    if not got:
+        return None
+    group, kind = got
+
+    if kind == "MacroOperator":
+        ctrls = macro_controls(preset)
+        edits = []
+        if source:
+            c = ctrls.get("MainInput1")
+            if not c:
+                return None
+            edits.append((c[0], c[1],
+                          "SourceOp = %s, Source = \"Output\"" % lua_q(source)))
+        for key, val in (params or {}).items():
+            c = ctrls.get(key)
+            if not c or "." in c[1] or key == "MainInput1":
+                continue
+            edits.append((c[0], c[1], "Value = " + _lua_value(val)))
+        for tool_name, inp, expr in edits:
+            ts = _named_span(group, tool_name)
+            if not ts:
+                continue
+            tool = group[ts[0]:ts[1]]
+            tool = _upsert_input(tool, inp, expr)
+            group = group[:ts[0]] + tool + group[ts[1]:]
+        return group + ","
 
     ts = _tool_span(group, "TextPlus", "Template")
     if not ts:
@@ -370,8 +489,25 @@ def anim_text_block(preset, lay, fw, fh, name):
     return group[:ts[0]] + tool + group[ts[1]:] + ","
 
 
-def generate_comp(manifest, outdir, log=print, text_anim="none"):
-    """Escribe <outdir>/fusion/<frame>.comp con nodos sueltos (sin cables)."""
+def anim_text_block(preset, lay, fw, fh, name):
+    """Compatibilidad: macro de texto con los valores de la capa."""
+    return inject_macro(preset, lay, fw, fh, name)
+
+
+def _camel(s):
+    """'neo-glow' -> 'NeoGlow' (para el nombre del nodo del efecto)."""
+    return "".join(p[:1].upper() + p[1:]
+                   for p in re.split(r"[^A-Za-z0-9]+", s) if p)
+
+
+def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
+                  effect_params=None):
+    """Escribe <outdir>/fusion/<frame>.comp con nodos sueltos (sin cables).
+
+    `text_anim` aplica una macro de texto a las capas de texto. `effect` aplica
+    una macro de efectos a cada capa (texto, forma o imagen); con "auto" se
+    elige según los efectos que trae el diseño (`lay["effects"]`).
+    """
     fw = float(manifest["frame"]["width"])
     fh = float(manifest["frame"]["height"])
     fdir = os.path.join(outdir, "fusion")
@@ -379,8 +515,20 @@ def generate_comp(manifest, outdir, log=print, text_anim="none"):
     safe = re.sub(r"[^\w\-]+", "_", manifest["source"]["frame_name"]) or "comp"
     comp_path = os.path.join(fdir, safe + ".comp")
 
+    def effect_of(lay):
+        if effect in (None, "", "none"):
+            return None
+        if effect != "auto":
+            return effect
+        for e in lay.get("effects") or []:
+            t = str(e.get("type") or "").lower()
+            for needle, preset in AUTO_EFFECTS:
+                if needle in t:
+                    return preset
+        return None
+
     tools, used, created = [], set(), []
-    anim_warned = False
+    warned, unknown = set(), set()
     for i, lay in enumerate(manifest["layers"]):
         name = node_name(lay.get("name"), used)
         pos = ((i % GRID_COLS) * GRID_DX, (i // GRID_COLS) * GRID_DY)
@@ -388,29 +536,61 @@ def generate_comp(manifest, outdir, log=print, text_anim="none"):
             block = None
             if text_anim not in (None, "", "none"):
                 block = anim_text_block(text_anim, lay, fw, fh, name)
-                if block is None and not anim_warned:
+                if block is None and "text" not in warned:
                     log("  aviso: preset de texto %r no está instalado en Resolve/"
                         "Reactor; uso TextPlus pelado" % text_anim)
-                    anim_warned = True
+                    warned.add("text")
             tools.append(block or textplus_block(lay, fw, fh, name, pos=pos))
             created.append(name)
-            continue
-        if lay.get("shape"):
+        elif lay.get("shape"):
             tools.append(shape_block(lay, fw, fh, name, pos=pos))
             created.append(name)
-            continue
-        png = os.path.join(outdir, lay["png"])
-        exr = os.path.join(fdir, os.path.basename(png)[:-4] + ".exr")
-        if not full_frame_exr(png, lay["png_rect"], int(fw), int(fh), exr):
-            log("  aviso: no pude preparar %s como EXR; la capa %r queda fuera"
-                % (png, lay.get("name")))
-            continue
-        tools.append(tool_block(name, "Loader", {
-            "Filename": lua_q(os.path.abspath(exr)),
-            "FormatID": lua_q("OpenEXRFormat"),
-            "MissingFrames": lua_q("Next Frames"),
-        }, pos=pos))
-        created.append(name)
+        else:
+            png = os.path.join(outdir, lay["png"])
+            exr = os.path.join(fdir, os.path.basename(png)[:-4] + ".exr")
+            if not full_frame_exr(png, lay["png_rect"], int(fw), int(fh), exr):
+                log("  aviso: no pude preparar %s como EXR; la capa %r queda fuera"
+                    % (png, lay.get("name")))
+                continue
+            tools.append(tool_block(name, "Loader", {
+                "Filename": lua_q(os.path.abspath(exr)),
+                "FormatID": lua_q("OpenEXRFormat"),
+                "MissingFrames": lua_q("Next Frames"),
+            }, pos=pos))
+            created.append(name)
+
+            if lay.get("glass"):
+                radius = float((lay.get("glass") or {}).get("radius") or 8.0)
+                # SoftGlowSize normalizado: radio del vidrio / alto del frame
+                size = round(min(max(radius / fh, 0.001), 0.25), 4)
+                tools.append(tool_block(name + "SoftGlow", "SoftGlow", {
+                    "ApplyMode": lua_q("Screen"),
+                    "SoftGlowSize": size,
+                    "SoftGlowGain": 1.0,
+                }, conns={"Input": (name, "Output")},
+                   pos=(pos[0], pos[1] + 60)))
+
+        # macro de efectos aguas abajo del nodo principal de la capa
+        preset = effect_of(lay)
+        if preset:
+            macro = inject_macro(preset, lay, fw, fh, name + _camel(preset),
+                                 source=name, params=effect_params)
+            if macro is None:
+                if preset not in warned:
+                    log("  aviso: preset de efecto %r no está instalado en "
+                        "Resolve/Reactor; las capas quedan sin efecto" % preset)
+                    warned.add(preset)
+            else:
+                tools.append(macro)
+        elif effect == "auto":
+            for e in lay.get("effects") or []:
+                t = str(e.get("type") or "").lower()
+                if not any(n in t for n, _p in AUTO_EFFECTS):
+                    unknown.add(t)
+
+    if unknown:
+        log("  aviso: efectos sin preset para %s; si vienen de Reactor/"
+            "Kartaverse, aplicá la macro a mano" % ", ".join(sorted(unknown)))
 
     comp = "{\n\tTools = ordered() {\n" + "\n".join(tools) + \
         "\n\t},\n\tActiveTool = " + lua_q(created[0] if created else "") + "\n}\n"

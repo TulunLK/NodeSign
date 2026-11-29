@@ -78,8 +78,33 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--no-kit` | no genera el kit de `.setting` |
 | `--json` | imprime el resultado como JSON (útil para scripts) |
 | `--text-anim PRESET` | animación de los textos del `.comp`: `none`, `scale-in` o `letter-slide` (macros de Reactor instaladas en Resolve) |
+| `--effect PRESET` | macro de efectos para cada capa: `none`, `neo-glow` o `auto` (elige según los efectos del diseño) |
+| `--effect-param CLAVE=VALOR` | sobrescribe un control de la macro (repetible; ver `--list-macro-params`) |
+| `--check-macros` | lista los presets de Reactor y si están instalados en el equipo |
+| `--list-macro-params PRESET` | índice de controles expuestos de una macro (nombre → tool.input, default, rango) |
 | `--desktop` | abre la app GTK4 nativa |
 | `--version` | versión |
+
+### Macros de Reactor (texto y efectos)
+
+`design2fusion` no redistribuye las macros: lee los `.setting` que ya tenés
+instalados (Reactor o `~/.local/share/DaVinciResolve/Fusion/Macros/`) y los
+inyecta en el `.comp` como `GroupOperator`/`MacroOperator` con los valores de la
+capa ya puestos (texto, fuente, tamaño, posición, color; la entrada de imagen
+cableada al nodo de la capa).
+
+```bash
+design2fusion slide.figcraft --text-anim letter-slide --effect neo-glow
+design2fusion slide.figcraft --effect neo-glow --effect-param Intensity=0.4 \
+    --effect-param Radius=2
+design2fusion --check-macros              # qué hay instalado
+design2fusion --list-macro-params neo-glow  # controles y defaults
+```
+
+Si la macro no está instalada, la capa sale con el nodo plano (`TextPlus`,
+`Loader`, `Background`) y un aviso: el `.comp` siempre abre en Resolve. La
+autodetección (`--effect auto`) mapea los efectos del diseño por tipo
+(`glow` → `neo-glow`); los tipos sin preset se avisan para aplicarlos a mano.
 
 ## Qué genera
 
@@ -91,7 +116,7 @@ La app de escritorio es una interfaz gráfica completa con:
 │   ├── 01_Panel.png              capa con su caja exacta (alpha real)
 │   └── 01_Panel_mask.png         silueta limpia del vidrio (para tu Blur)
 ├── fusion/
-│   ├── Slide.comp                un nodo por capa, sin conexiones
+│   ├── Slide.comp                un nodo por capa (+ SoftGlow en vidrios y macros si se piden)
 │   └── 01_Panel.exr              cada capa a frame completo (1920×1080, 16-bit)
 └── kit/
     ├── MediaIn.setting
@@ -133,6 +158,10 @@ Los nombres de nodo son los de tus capas, con espacios reemplazados por `_`
 - **Un frame con fill de imagen** no entra como capa (es el fondo): usá `referencia.png`
   como plate o conectá tu propio fondo.
 - **Figma por URL sale a 1x** (`--scale` se ignora en esa ruta).
+- **Macros de Reactor**: solo se inyectan los presets mapeados (`scale-in`,
+  `letter-slide`, `neo-glow`). `--effect auto` reconoce los efectos del diseño por tipo
+  (`glow`); los tipos sin preset (p. ej. técnicas de paquetes Kartaverse) se avisan y
+  quedan para aplicar a mano.
 - Depende de **FigCraft en runtime** para leer los archivos locales.
 - FigCraft **hornea el fondo** en las capas que tienen `backgroundBlur`; el script lo
   detecta, limpia los efectos antes de exportar y por eso genera `_mask.png` + el tinte

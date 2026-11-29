@@ -256,7 +256,8 @@ class OutputSection(Gtk.Box):
         json_text.add_css_class("out-json")
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        scrolled.set_max_height(300)
+        scrolled.set_max_content_height(300)
+        scrolled.set_propagate_natural_height(True)
         scrolled.set_child(json_text)
         expander.set_child(scrolled)
         body.append(expander)
@@ -408,17 +409,33 @@ class MainWindow(Adw.ApplicationWindow):
         anim_label = Gtk.Label(label="Animación de texto")
         anim_label.add_css_class("opt-label")
         anim_label.set_halign(Gtk.Align.START)
-        self.anim_ids = ["none", "scale-in", "letter-slide", "neo-glow"]
+        self.anim_ids = ["none", "scale-in", "letter-slide"]
         self.anim_dd = Gtk.DropDown.new_from_strings([
             "Sin animación",
             "Entrada (Reactor: Scale In)",
             "Letra a letra (Reactor: Letter Slide)",
-            "Efecto (Reactor: Neo Glow)",
         ])
         anim_box.append(anim_label)
         anim_box.append(self.anim_dd)
         opts_box.append(anim_box)
         options_container.append(opts_box)
+
+        # Efectos de capa (macros de Reactor)
+        opts_box2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        effect_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        effect_label = Gtk.Label(label="Efecto de capa")
+        effect_label.add_css_class("opt-label")
+        effect_label.set_halign(Gtk.Align.START)
+        self.effect_ids = ["none", "auto", "neo-glow"]
+        self.effect_dd = Gtk.DropDown.new_from_strings([
+            "Sin efecto",
+            "Auto (según el diseño)",
+            "Neo Glow (Reactor)",
+        ])
+        effect_box.append(effect_label)
+        effect_box.append(self.effect_dd)
+        opts_box2.append(effect_box)
+        options_container.append(opts_box2)
 
         # Output directory selector
         out_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -492,6 +509,7 @@ class MainWindow(Adw.ApplicationWindow):
         frame = self.frame_entry.get_text().strip() or None
         scale = self.scale_spin.get_value()
         anim = self.anim_ids[self.anim_dd.get_selected()]
+        effect = self.effect_ids[self.effect_dd.get_selected()]
         out = self.out_entry.get_text().strip() or None
 
         self.set_converting(True)
@@ -500,7 +518,7 @@ class MainWindow(Adw.ApplicationWindow):
         # Ejecutar conversión en thread aparte
         thread = threading.Thread(
             target=self.run_conversion,
-            args=(file_path, frame, scale, anim, out),
+            args=(file_path, frame, scale, anim, out, effect),
             daemon=True
         )
         thread.start()
@@ -515,7 +533,8 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             self.spinner.stop()
 
-    def run_conversion(self, src, frame, scale, text_anim="none", out=None):
+    def run_conversion(self, src, frame, scale, text_anim="none", out=None,
+                       effect="none"):
         try:
             # Llamar a la función convert directamente (misma que CLI)
             result = convert(
@@ -528,6 +547,7 @@ class MainWindow(Adw.ApplicationWindow):
                 True,  # make_kit
                 log=lambda m: print(m, file=sys.stderr),
                 text_anim=text_anim,
+                effect=effect,
             )
 
             # Agregar lista de capas
