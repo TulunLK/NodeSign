@@ -7,6 +7,7 @@ tenía en Figma/Penpot/FigCraft:
 
 No se crean Merge, MediaIn ni cables: el usuario conecta lo que necesite.
 """
+import json
 import os
 import re
 import shutil
@@ -244,22 +245,97 @@ MACRO_DIRS = (
     "~/Reactor/Atoms",
     "/opt/resolve/Fusion/Macros",
 )
+REACTOR_JSON = "~/.config/Reactor/Reactor.json"
+
+_DISCOVERED = None  # caché de discover_macros()
 
 
-def find_macro(preset):
-    """Ruta del .setting del preset, o None si no está instalado."""
-    conf = MACRO_PRESETS.get(preset)
-    if not conf:
-        return None
-    fname = conf["file"]
-    for d in MACRO_DIRS:
+def _settings_files(dirs=None):
+    """Todas las rutas .setting de las carpetas de macros."""
+    for d in dirs or MACRO_DIRS:
         root = os.path.expanduser(d)
         if not os.path.isdir(root):
             continue
-        for dirpath, _dirs, files in os.walk(root):
-            if fname + ".setting" in files:
-                return os.path.join(dirpath, fname + ".setting")
+        for dirpath, _subs, files in os.walk(root):
+            for fn in sorted(files):
+                if fn.endswith(".setting"):
+                    yield os.path.join(dirpath, fn)
+
+
+def discover_macros(dirs=None, refresh=False):
+    """Macros instaladas (Resolve, Reactor o Kartaverse) fuera del registro.
+
+    Solo las que exponen una entrada de imagen (`MainInput1 = InstanceInput`):
+    son las que se pueden encadenar detrás de una capa. Las de texto y las
+    utilidades no entran. La clave es un slug del nombre del archivo.
+    """
+    global _DISCOVERED
+    if _DISCOVERED is not None and not refresh and dirs is None:
+        return _DISCOVERED
+    seen = {v["file"] for v in MACRO_PRESETS.values()}
+    out = {}
+    for path in _settings_files(dirs):
+        stem = os.path.basename(path)[:-len(".setting")]
+        if stem in seen:
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                src = f.read()
+        except OSError:
+            continue
+        if not re.search(r"= (?:Macro|Group)Operator \{", src):
+            continue
+        if "MainInput1 = InstanceInput" not in src:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
+        if not slug or slug in out or slug in MACRO_PRESETS:
+            continue
+        seen.add(stem)
+        out[slug] = {"file": stem, "role": "effect", "path": path,
+                     "discovered": True}
+    if dirs is None:
+        _DISCOVERED = out
+    return out
+
+
+def find_macro(preset):
+    """Ruta del .setting del preset (registro o descubierta), o None."""
+    conf = MACRO_PRESETS.get(preset)
+    if not conf:
+        d = discover_macros().get(preset)
+        return d["path"] if d else None
+    fname = conf["file"] + ".setting"
+    for path in _settings_files():
+        if os.path.basename(path) == fname:
+            return path
     return None
+
+
+def preset_info(preset):
+    """{file, role, path, discovered} del preset, o None si no se conoce."""
+    conf = MACRO_PRESETS.get(preset)
+    if conf:
+        return {"file": conf["file"], "role": conf["role"],
+                "path": find_macro(preset), "discovered": False}
+    d = discover_macros().get(preset)
+    return dict(d) if d else None
+
+
+def reactor_repos():
+    """Repos configurados en Reactor: {clave: {name, url}}."""
+    path = os.path.expanduser(REACTOR_JSON)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for k, v in (data.get("Repos") or {}).items():
+        if isinstance(v, dict):
+            out[k] = {"name": v.get("Name") or k, "url": v.get("URL") or ""}
+    return out
 
 
 def _span(s, start):
@@ -319,7 +395,13 @@ def _upsert_input(tool, key, expr):
         head = re.search(r"(?m)^[ \t]*[A-Za-z_]\w* = [A-Za-z_]\w* \{", tool)
         if not head:
             return tool
-        line = tool.index("\n", head.end()) + 1
+        line = tool.find("\n", head.end())
+        if line < 0:
+            # tool en una sola línea: la tabla va inline
+            return (tool[:head.end()]
+                    + " Inputs = { %s = Input { %s } }," % (key, expr)
+                    + tool[head.end():])
+        line += 1
         ind = re.match(r"^[ \t]*", tool).group(0)
         return (tool[:line]
                 + ind + "\tInputs = {\n"
@@ -351,10 +433,13 @@ def _drop_input(tool, key):
 
 
 def available_presets():
-    """Presets conocidos con su ruta instalada (o None si falta)."""
-    return [{"preset": k, "file": v["file"], "role": v["role"],
-             "path": find_macro(k)}
-            for k, v in sorted(MACRO_PRESETS.items())]
+    """Presets del registro + macros descubiertas, con su ruta instalada."""
+    out = [{"preset": k, "file": v["file"], "role": v["role"],
+            "path": find_macro(k), "discovered": False}
+           for k, v in sorted(MACRO_PRESETS.items())]
+    for k, v in sorted(discover_macros().items()):
+        out.append(dict(v, preset=k))
+    return out
 
 
 def _macro_block(preset, name):
@@ -426,15 +511,15 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None):
         return None
     group, kind = got
 
-    if kind == "MacroOperator":
+    if source is not None:
+        # macro de efectos: misma mecánica para MacroOperator y GroupOperator
         ctrls = macro_controls(preset)
         edits = []
-        if source:
-            c = ctrls.get("MainInput1")
-            if not c:
-                return None
-            edits.append((c[0], c[1],
-                          "SourceOp = %s, Source = \"Output\"" % lua_q(source)))
+        c = ctrls.get("MainInput1")
+        if not c:
+            return None
+        edits.append((c[0], c[1],
+                      "SourceOp = %s, Source = \"Output\"" % lua_q(source)))
         for key, val in (params or {}).items():
             c = ctrls.get(key)
             if not c or "." in c[1] or key == "MainInput1":

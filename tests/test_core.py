@@ -333,6 +333,154 @@ class MacroInjectTest(unittest.TestCase):
         self.assertEqual(idx["Radius"]["maxscale"], 3.0)
 
 
+class DiscoveryTest(unittest.TestCase):
+    """Macros instaladas fuera del registro (Reactor/Kartaverse) y sus fichas."""
+
+    GLOW = """{
+\tTools = ordered() {
+\t\tKartoGlow = MacroOperator {
+\t\t\tInputs = ordered() {
+\t\t\t\tMainInput1 = InstanceInput { SourceOp = "PipeRouter1", Source = "Input", },
+\t\t\t\tIntensity = InstanceInput { SourceOp = "NGBC", Source = "Gain", Default = 0.2, },
+\t\t\t},
+\t\t\tTools = ordered() {
+\t\t\t\tPipeRouter1 = PipeRouter { ViewInfo = OperatorInfo { Pos = { 0, 0 } }, },
+\t\t\t\tNGBC = BrightnessContrast {
+\t\t\t\t\tInputs = { Gain = Input { Value = 0.2, }, },
+\t\t\t\t\tViewInfo = OperatorInfo { Pos = { 0, 40 } },
+\t\t\t\t},
+\t\t\t}
+\t\t}
+\t},
+\tActiveTool = "KartoGlow"
+}
+"""
+
+    TEXT = """{
+\tTools = ordered() {
+\t\tKartoText = GroupOperator {
+\t\t\tInputs = ordered() {
+\t\t\t\tStyledText = InstanceInput { SourceOp = "Template", Source = "StyledText", },
+\t\t\t},
+\t\t\tTools = ordered() {
+\t\t\t\tTemplate = TextPlus { Inputs = { StyledText = Input { Value = "hola", }, }, },
+\t\t\t}
+\t\t}
+\t},
+\tActiveTool = "KartoText"
+}
+"""
+
+    LAYER = {"name": "Panel", "center_x": 960.0, "center_y": 540.0,
+             "rotation_deg": 0, "png": "capas/01_panel.png",
+             "png_rect": {"x": 0, "y": 0, "w": 1, "h": 1}}
+
+    def _setup(self):
+        import d2f.comp as C
+        d = tempfile.mkdtemp(prefix="d2f-disc-")
+        self.addCleanup(shutil.rmtree, d, True)
+        files = {"Karto Glow.setting": self.GLOW,
+                 "Karto Text.setting": self.TEXT,
+                 "Neo Glow - Starter Pack.setting": self.GLOW}
+        for name, body in files.items():
+            with open(os.path.join(d, name), "w") as f:
+                f.write(body)
+        old = C.MACRO_DIRS
+        C.MACRO_DIRS = (d,)
+        self.addCleanup(setattr, C, "MACRO_DIRS", old)
+        self.addCleanup(setattr, C, "_DISCOVERED", None)
+        C._DISCOVERED = None
+        return C
+
+    def test_descubre_solo_con_entrada_de_imagen(self):
+        C = self._setup()
+        found = C.discover_macros(refresh=True)
+        self.assertEqual(sorted(found), ["karto-glow"])
+        self.assertEqual(found["karto-glow"]["role"], "effect")
+        self.assertTrue(found["karto-glow"]["discovered"])
+        self.assertEqual(found["karto-glow"]["file"], "Karto Glow")
+
+    def test_preset_info_distingue_registro(self):
+        C = self._setup()
+        self.assertFalse(C.preset_info("neo-glow")["discovered"])
+        self.assertTrue(C.preset_info("karto-glow")["discovered"])
+        self.assertIsNone(C.preset_info("no-existe"))
+
+    def test_inyecta_descubierta(self):
+        C = self._setup()
+        self.assertIn("karto-glow",
+                      [p["preset"] for p in C.available_presets()])
+        block = C.inject_macro("karto-glow", self.LAYER, 1920.0, 1080.0,
+                               "PanelKartoGlow", source="Panel",
+                               params={"Intensity": 0.55})
+        self.assertIsNotNone(block)
+        self.assertTrue(balanced(block))
+        self.assertTrue(block.lstrip("\t").startswith(
+            "PanelKartoGlow = MacroOperator {"))
+        self.assertIn('Input = Input { SourceOp = "Panel", Source = "Output" }',
+                      block)
+        self.assertIn("Gain = Input { Value = 0.55 }", block)
+
+    @unittest.skipUnless(HAVE_IM, "necesita ImageMagick para el EXR")
+    def test_comp_con_efecto_descubierto(self):
+        C = self._setup()
+        manifest = {
+            "source": {"frame_name": "Slide"},
+            "frame": {"width": 1920.0, "height": 1080.0},
+            "layers": [dict(self.LAYER, z=0, opacity=1, width=100.0,
+                            height=50.0, figma_type="RECTANGLE",
+                            blend_mode="normal")],
+        }
+        with tempfile.TemporaryDirectory() as out:
+            os.makedirs(os.path.join(out, "capas"))
+            tiny_png(os.path.join(out, "capas", "01_panel.png"))
+            path = generate_comp(manifest, out, log=lambda m: None,
+                                 effect="karto-glow",
+                                 effect_params={"Intensity": 0.7})
+            with open(path) as f:
+                text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertIn("PanelKartoGlow = MacroOperator", text)
+        self.assertIn("Gain = Input { Value = 0.7 }", text)
+
+    def test_ficha_markdown(self):
+        from d2f.docs import doc_slugs, macro_markdown, write_macro_docs
+        C = self._setup()
+        md = macro_markdown("karto-glow")
+        self.assertIn("# Karto Glow", md)
+        self.assertIn("| Intensity | NGBC | Gain | 0.2 |", md)
+        self.assertIn("--effect karto-glow --effect-param Intensity=0.2", md)
+        self.assertIn("karto-glow", doc_slugs())
+        with tempfile.TemporaryDirectory() as out:
+            path = write_macro_docs("karto-glow", out)
+            self.assertTrue(os.path.isfile(path))
+            self.assertTrue(path.endswith("karto-glow.md"))
+
+    def test_effect_choices_de_la_ui(self):
+        from d2f.cli import effect_choices
+        self._setup()
+        choices = dict(effect_choices())
+        self.assertEqual(choices["none"], "Sin efecto")
+        self.assertEqual(choices["auto"], "Auto (según el diseño)")
+        self.assertEqual(choices["karto-glow"], "Karto Glow")
+        self.assertEqual(choices["neo-glow"], "Neo Glow - Starter Pack (Reactor)")
+
+    def test_reactor_repos(self):
+        import d2f.comp as C
+        d = tempfile.mkdtemp(prefix="d2f-reactor-")
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "Reactor.json")
+        with open(path, "w") as f:
+            json.dump({"Repos": {"_Kartaverse": {
+                "Name": "Reactor", "URL": "https://gitlab.com/x/kartaverse"}}}, f)
+        old = C.REACTOR_JSON
+        C.REACTOR_JSON = path
+        self.addCleanup(setattr, C, "REACTOR_JSON", old)
+        repos = C.reactor_repos()
+        self.assertIn("_Kartaverse", repos)
+        self.assertIn("kartaverse", repos["_Kartaverse"]["url"])
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')

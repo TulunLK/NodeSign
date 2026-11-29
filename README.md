@@ -78,10 +78,12 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--no-kit` | no genera el kit de `.setting` |
 | `--json` | imprime el resultado como JSON (útil para scripts) |
 | `--text-anim PRESET` | animación de los textos del `.comp`: `none`, `scale-in` o `letter-slide` (macros de Reactor instaladas en Resolve) |
-| `--effect PRESET` | macro de efectos para cada capa: `none`, `neo-glow` o `auto` (elige según los efectos del diseño) |
+| `--effect PRESET` | macro de efectos por capa: `none`, `auto` o el slug de una macro instalada (`--check-macros` lista los slugs; incluye las descubiertas de Reactor/Kartaverse) |
 | `--effect-param CLAVE=VALOR` | sobrescribe un control de la macro (repetible; ver `--list-macro-params`) |
-| `--check-macros` | lista los presets de Reactor y si están instalados en el equipo |
+| `--check-macros` | lista presets registrados, macros descubiertas y repos de Reactor (incl. Kartaverse) |
 | `--list-macro-params PRESET` | índice de controles expuestos de una macro (nombre → tool.input, default, rango) |
+| `--doc-macro PRESET` | escribe la ficha Markdown de la macro (`all` = todas las instaladas) |
+| `--doc-out DIR` | carpeta para `--doc-macro` (por defecto `<salida>/macros`) |
 | `--desktop` | abre la app GTK4 nativa |
 | `--version` | versión |
 
@@ -97,9 +99,22 @@ cableada al nodo de la capa).
 design2fusion slide.figcraft --text-anim letter-slide --effect neo-glow
 design2fusion slide.figcraft --effect neo-glow --effect-param Intensity=0.4 \
     --effect-param Radius=2
-design2fusion --check-macros              # qué hay instalado
+design2fusion --check-macros              # qué hay instalado (y dónde)
 design2fusion --list-macro-params neo-glow  # controles y defaults
+design2fusion --doc-macro all --doc-out ~/mis-macros  # fichas Markdown
 ```
+
+Cualquier macro instalada que exponga una entrada de imagen (`MainInput1`) se
+**descubre sola**: aparece con su slug en `--check-macros` y se puede usar tal
+cual (`--effect star-glow`, `--effect simpleoutline`, …). Eso cubre también las
+macros de **Kartaverse**: se agrega el repo desde Reactor (Repo Manager → Add)
+y, una vez instaladas, no hay que tocar el registro de design2fusion. Las macros
+de texto (sin `MainInput1`) siguen entrando por `--text-anim` solo si están en
+el registro.
+
+`--doc-macro` genera la ficha Markdown de una macro (rol, archivo, tabla de
+controles con nodo interno, default y rango, y ejemplos de uso): el "Atom to
+Markdown" local, sin depender de la web.
 
 Si la macro no está instalada, la capa sale con el nodo plano (`TextPlus`,
 `Loader`, `Background`) y un aviso: el `.comp` siempre abre en Resolve. La
@@ -158,10 +173,11 @@ Los nombres de nodo son los de tus capas, con espacios reemplazados por `_`
 - **Un frame con fill de imagen** no entra como capa (es el fondo): usá `referencia.png`
   como plate o conectá tu propio fondo.
 - **Figma por URL sale a 1x** (`--scale` se ignora en esa ruta).
-- **Macros de Reactor**: solo se inyectan los presets mapeados (`scale-in`,
-  `letter-slide`, `neo-glow`). `--effect auto` reconoce los efectos del diseño por tipo
-  (`glow`); los tipos sin preset (p. ej. técnicas de paquetes Kartaverse) se avisan y
-  quedan para aplicar a mano.
+- **Macros de Reactor**: los efectos se pueden tomar de cualquier macro instalada con
+  entrada de imagen (las descubiertas van por slug); las de texto solo por el registro
+  (`--text-anim`). `--effect auto` reconoce los efectos del diseño por tipo (`glow`);
+  los tipos sin preset se avisan y quedan para aplicar a mano. Kartaverse no se
+  consulta en línea: solo se ven sus macros cuando están instaladas en el equipo.
 - Depende de **FigCraft en runtime** para leer los archivos locales.
 - FigCraft **hornea el fondo** en las capas que tienen `backgroundBlur`; el script lo
   detecta, limpia los efectos antes de exportar y por eso genera `_mask.png` + el tinte

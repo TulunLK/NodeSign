@@ -11,9 +11,10 @@ import tempfile
 # Imports compatibles con pyinstaller (standalone) y módulo normal
 try:
     from . import __version__
-    from .comp import (EFFECT_PRESETS, MACRO_PRESETS, TEXT_ANIM_PRESETS,
+    from .comp import (TEXT_ANIM_PRESETS,
                        available_presets, generate_comp, macro_controls,
-                       macro_param_index)
+                       macro_param_index, preset_info, reactor_repos)
+    from .docs import doc_slugs, write_macro_docs
     from .convert import info, normalize, pick_frame
     from .mcp import MCP
     from .model import build_manifest
@@ -22,9 +23,10 @@ except ImportError:
     # Modo standalone (pyinstaller)
     import d2f
     __version__ = d2f.__version__
-    from d2f.comp import (EFFECT_PRESETS, MACRO_PRESETS, TEXT_ANIM_PRESETS,
+    from d2f.comp import (TEXT_ANIM_PRESETS,
                           available_presets, generate_comp, macro_controls,
-                          macro_param_index)
+                          macro_param_index, preset_info, reactor_repos)
+    from d2f.docs import doc_slugs, write_macro_docs
     from d2f.convert import info, normalize, pick_frame
     from d2f.mcp import MCP
     from d2f.model import build_manifest
@@ -147,6 +149,17 @@ def _print(res):
         print("aviso   : %s" % w)
 
 
+def effect_choices():
+    """[(slug, etiqueta)] del desplegable de efectos de la UI (con descubiertas)."""
+    out = [("none", "Sin efecto"), ("auto", "Auto (según el diseño)")]
+    for p in available_presets():
+        if p["role"] != "effect" or not p.get("path"):
+            continue
+        out.append((p["preset"], p["file"] if p.get("discovered")
+                    else "%s (Reactor)" % p["file"]))
+    return out
+
+
 def _parse_effect_params(pairs):
     """['Intensity=0.4', 'GlowOnly=true'] -> {'Intensity': 0.4, ...}"""
     out = {}
@@ -167,26 +180,45 @@ def _parse_effect_params(pairs):
 
 def _print_macros():
     presets = available_presets()
+    reg = [p for p in presets if not p.get("discovered")]
+    disc = [p for p in presets if p.get("discovered")]
     print("%-14s %-6s %s" % ("PRESET", "ROL", "RUTA"))
-    for p in presets:
+    for p in reg:
         print("%-14s %-6s %s" % (p["preset"], p["role"],
                                  p["path"] or "FALTA (%s.setting)" % p["file"]))
-    if any(not p["path"] for p in presets):
+    if disc:
+        print("\nMacros instaladas fuera del registro (usables con --effect PRESET):")
+        print("%-32s %s" % ("PRESET", "RUTA"))
+        for p in disc:
+            print("%-32s %s" % (p["preset"], p["path"]))
+    repos = reactor_repos()
+    print("\nRepos de Reactor: %s" % (", ".join(sorted(repos)) or "(ninguno)"))
+    karta = [k for k, v in repos.items()
+             if "kartaverse" in (k + v["name"] + v["url"]).lower()]
+    if not karta:
+        print("  Kartaverse: no configurado. Se agrega desde Reactor (Repo "
+              "Manager → Add → Kartaverse); sus macros instaladas aparecen acá "
+              "solas, sin tocar el registro.")
+    else:
+        print("  Kartaverse: %s" % ", ".join(karta))
+    if any(not p["path"] for p in reg):
         print("\nInstalá las macros faltantes desde Reactor (Workspace → Reactor)"
               " o copiá el .setting a ~/.local/share/DaVinciResolve/Fusion/Macros/")
 
 
 def _print_macro_params(preset):
-    if preset not in MACRO_PRESETS:
-        print("error: preset desconocido %r (usa: %s)"
-              % (preset, ", ".join(sorted(MACRO_PRESETS))), file=sys.stderr)
+    info = preset_info(preset)
+    if not info:
+        print("error: preset desconocido o no instalado %r (usa --check-macros "
+              "para ver los disponibles)" % preset, file=sys.stderr)
         return 2
     idx = macro_param_index(preset)
     if not idx:
-        print("error: %r no está instalada; no hay controles que listar"
-              % preset, file=sys.stderr)
+        print("error: %r no expone controles (sin InstanceInput)" % preset,
+              file=sys.stderr)
         return 1
-    print("%s — %s" % (preset, MACRO_PRESETS[preset]["file"]))
+    print("%s — %s (%s)" % (preset, info["file"],
+                            "descubierta" if info.get("discovered") else "registro"))
     for name, d in sorted(idx.items()):
         extra = ""
         if "default" in d:
@@ -194,6 +226,19 @@ def _print_macro_params(preset):
         if "minscale" in d and "maxscale" in d:
             extra += "  rango=[%s, %s]" % (d["minscale"], d["maxscale"])
         print("  %-22s -> %s.%s%s" % (name, d["tool"], d["input"], extra))
+    return 0
+
+
+def _write_docs(preset, outdir):
+    base = outdir or os.path.join(OUT_BASE, "macros")
+    slugs = doc_slugs() if preset == "all" else [preset]
+    for s in slugs:
+        if preset_info(s) is None:
+            print("error: preset desconocido o no instalado %r "
+                  "(usa --check-macros)" % s, file=sys.stderr)
+            return 2
+    for s in slugs:
+        print(write_macro_docs(s, base))
     return 0
 
 
@@ -215,15 +260,19 @@ def main(argv=None):
     ap.add_argument("--text-anim", choices=["none"] + sorted(TEXT_ANIM_PRESETS),
                     default="none",
                     help="animación de los textos del .comp (macros de Reactor)")
-    ap.add_argument("--effect", choices=["none", "auto"] + sorted(EFFECT_PRESETS),
-                    default="none",
-                    help="macro de efectos por capa ('auto' según el diseño)")
+    ap.add_argument("--effect", metavar="PRESET", default="none",
+                    help="macro de efectos por capa: 'none', 'auto' o el slug de "
+                         "una macro instalada (ver --check-macros)")
     ap.add_argument("--effect-param", action="append", metavar="CLAVE=VALOR",
                     default=[], help="sobrescribe un control de la macro (repetible)")
     ap.add_argument("--check-macros", action="store_true",
                     help="lista los presets de Reactor y si están instalados")
     ap.add_argument("--list-macro-params", metavar="PRESET",
                     help="índice de controles expuestos de una macro")
+    ap.add_argument("--doc-macro", metavar="PRESET",
+                    help="escribe la ficha Markdown de la macro ('all' = todas)")
+    ap.add_argument("--doc-out", metavar="DIR",
+                    help="carpeta para --doc-macro (por defecto <salida>/macros)")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -243,8 +292,22 @@ def main(argv=None):
         return 0
     if a.list_macro_params:
         return _print_macro_params(a.list_macro_params)
+    if a.doc_macro:
+        return _write_docs(a.doc_macro, a.doc_out)
     if not a.src:
         ap.error("falta el archivo de entrada")
+
+    if a.effect not in ("none", "auto"):
+        info = preset_info(a.effect)
+        if not info:
+            ap.error("--effect: %r no es un preset ni una macro instalada "
+                     "(ver --check-macros)" % a.effect)
+        if info["role"] != "effect":
+            ap.error("--effect: %r es una macro de texto; usá --text-anim %s"
+                     % (a.effect, a.effect))
+        if not info.get("path"):
+            print("aviso: la macro %r no está instalada; se omite el efecto"
+                  % a.effect, file=sys.stderr)
 
     try:
         effect_params = _parse_effect_params(a.effect_param)

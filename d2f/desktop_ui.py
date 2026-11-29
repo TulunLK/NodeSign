@@ -20,20 +20,22 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .cli import convert
+    from .cli import convert, effect_choices
+    from .comp import available_presets
     from .settings import OUT_BASE
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.cli import convert
+    from d2f.cli import convert, effect_choices
+    from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
 
 # -----------------------------------------------------------------------------
 # Constantes y utilidades
 # -----------------------------------------------------------------------------
 APP_ID = "com.tulunlk.design2fusion"
-SUPPORTED_EXTS = [".figcraft", ".penpot", ".fig", ".json"]
-SUPPORTED_FILTERS = "*.figcraft,*.penpot,*.fig,*.json"
+SUPPORTED_EXTS = [".figcraft", ".penpot", ".fig", ".json", ".zip"]
+SUPPORTED_FILTERS = "*.figcraft,*.penpot,*.fig,*.json,*.zip"
 
 
 def human_size(path: Path) -> str:
@@ -426,12 +428,9 @@ class MainWindow(Adw.ApplicationWindow):
         effect_label = Gtk.Label(label="Efecto de capa")
         effect_label.add_css_class("opt-label")
         effect_label.set_halign(Gtk.Align.START)
-        self.effect_ids = ["none", "auto", "neo-glow"]
-        self.effect_dd = Gtk.DropDown.new_from_strings([
-            "Sin efecto",
-            "Auto (según el diseño)",
-            "Neo Glow (Reactor)",
-        ])
+        choices = effect_choices()
+        self.effect_ids = [c[0] for c in choices]
+        self.effect_dd = Gtk.DropDown.new_from_strings([c[1] for c in choices])
         effect_box.append(effect_label)
         effect_box.append(self.effect_dd)
         opts_box2.append(effect_box)
