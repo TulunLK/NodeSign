@@ -26,14 +26,34 @@ def find_cli():
 
 
 class MCP:
-    def __init__(self, args=None, client_name="design2fusion"):
-        cmd = [find_cli(), "mcp"] + (args or [])
-        self.p = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, bufsize=1)
+    def __init__(self, args=None, client_name="design2fusion",
+                 read_roots=(), write_roots=()):
+        base = list(args or [])
+        # FigCraft >= 0.19 exige los roots de automatización en modo headless;
+        # versiones anteriores no conocen las flags, así que se reintenta sin ellas.
+        rooted = list(base)
+        for d in read_roots:
+            rooted += ["--automation-read-root", os.path.abspath(d)]
+        for d in write_roots:
+            rooted += ["--automation-write-root", os.path.abspath(d)]
         self.id = 0
         self.client_name = client_name
-        self._init()
+        self._start(rooted)
+        try:
+            self._init()
+        except RuntimeError:
+            if not (read_roots or write_roots):
+                raise
+            self.p.kill()
+            self.id = 0
+            self._start(base)
+            self._init()
+
+    def _start(self, args):
+        self.p = subprocess.Popen(
+            [find_cli(), "mcp"] + args, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            bufsize=1)
 
     def _send(self, method, params=None, notify=False):
         msg = {"jsonrpc": "2.0", "method": method}
@@ -88,6 +108,11 @@ class MCP:
             self.p.wait(timeout=5)
         except Exception:
             self.p.kill()
+        for stream in (self.p.stdout, self.p.stderr):
+            try:
+                stream.close()
+            except Exception:
+                pass
 
     def __enter__(self):
         return self

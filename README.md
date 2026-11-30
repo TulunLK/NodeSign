@@ -15,7 +15,7 @@ Estado: **v0.2.0** — probado con FigCraft 0.18.1 y DaVinci Resolve 21.
 | Pieza | Para qué | Obligatorio |
 | --- | --- | --- |
 | Python 3.10+ | correr el script | sí |
-| [`figcraft-cli`](https://github.com/storytold/figcraft) | leer `.figcraft`, `.penpot`, `.fig` y JSON REST | sí (salvo URLs de Figma) |
+| [`figcraft-cli`](https://github.com/storytold/figcraft) | leer `.figcraft`, `.penpot`, `.fig` y JSON REST | sí (salvo URLs de Figma); probado con 0.19.0, que exige `--automation-*-root` al lanzar `mcp` — el cliente los pasa (y reintenta sin ellos en versiones viejas) |
 | ImageMagick (`convert` o `magick`) | convertir las capas PNG a EXR — el `Loader` de Fusion solo lee EXR | sí |
 | [`figma2fusion`](https://github.com/TulunLK/figma2fusion) | resolver URLs / file keys de Figma por la API REST | solo para Figma por URL |
 | DaVinci Resolve 18+ | usar el `.comp` y el kit | para la salida |

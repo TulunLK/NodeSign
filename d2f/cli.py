@@ -114,7 +114,8 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
         if meta.get("missingFonts"):
             log("aviso: fuentes faltantes: %s" % ", ".join(meta["missingFonts"]))
 
-        with MCP() as m:
+        with MCP(read_roots=(os.path.dirname(os.path.abspath(path)), outdir),
+                 write_roots=(outdir,)) as m:
             manifest, warnings = build_manifest(m, path, fr, outdir, scale=scale)
 
         comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim,

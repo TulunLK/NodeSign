@@ -700,6 +700,71 @@ class ShadowTest(unittest.TestCase):
         self.assertIn('ActiveTool = "Tarjeta"', text)
 
 
+class MCPCompatTest(unittest.TestCase):
+    """FigCraft 0.19 exige automation roots; versiones viejas no las aceptan."""
+
+    FAKE = '''#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+roots = [a for a in args if a.startswith("--automation-")]
+import os
+requiere = os.environ.get("FAKE_REQUIRE_ROOTS") == "1"
+if requiere and not roots:
+    sys.stderr.write("error: headless mcp requires both --automation-read-root "
+                     "and --automation-write-root\\n")
+    sys.exit(2)
+if roots and not requiere:
+    sys.stderr.write("error: unexpected argument '%s'\\n" % roots[0])
+    sys.exit(2)
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    if m["method"] == "initialize":
+        res = {"protocolVersion": "2025-06-18", "capabilities": {}}
+    elif m["method"] == "tools/call":
+        res = {"content": [{"type": "text", "text": json.dumps(args)}]}
+    else:
+        res = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": res}), flush=True)
+'''
+
+    def _cli(self, require_roots):
+        import d2f.mcp as M
+        d = tempfile.mkdtemp(prefix="d2f-mcp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        cli = os.path.join(d, "figcraft-cli")
+        with open(cli, "w") as f:
+            f.write(self.FAKE)
+        os.chmod(cli, 0o755)
+        old_env = os.environ.get("FIGCRAFT_CLI")
+        old_req = os.environ.get("FAKE_REQUIRE_ROOTS")
+        os.environ["FIGCRAFT_CLI"] = cli
+        os.environ["FAKE_REQUIRE_ROOTS"] = "1" if require_roots else "0"
+        def restaura():
+            for k, v in (("FIGCRAFT_CLI", old_env),
+                         ("FAKE_REQUIRE_ROOTS", old_req)):
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.addCleanup(restaura)
+        return M, d
+
+    def test_pasa_los_roots_cuando_la_cli_los_exige(self):
+        M, d = self._cli(require_roots=True)
+        with M.MCP(read_roots=(d,), write_roots=(d,)) as m:
+            args = m.call("ping")
+        self.assertIn("--automation-read-root", args)
+        self.assertIn("--automation-write-root", args)
+
+    def test_reintenta_sin_roots_en_cli_vieja(self):
+        M, d = self._cli(require_roots=False)
+        with M.MCP(read_roots=(d,), write_roots=(d,)) as m:
+            args = m.call("ping")
+        self.assertEqual(args, ["mcp"])
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')
