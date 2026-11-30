@@ -22,6 +22,17 @@ GRID_DY = 110
 # ubica a mano en Fusion. Para conservar el layout del diseño, poner False.
 CENTER_POSITIONS = True
 
+# Corrección empírica del Size de TextPlus.
+#
+# Fusion no mide el Size como una fracción limpia del alto del frame: con
+# Size = px / alto (Resolve 21, Montserrat, frame 1920x1080) el texto sale
+# ~1,21x más grande que en Figma. El factor se midió comparando el ancho de
+# "AMANDA CARTER" en el visor contra la imagen de referencia del diseño, usando
+# la franja (máscara, escala fiable) como regla. Para recalibrar: generar un
+# comp, medir en el visor el ancho del texto y el de la franja y multiplicar
+# este factor por la razón observada.
+TEXT_SIZE_SCALE = 1.21
+
 
 def _center_xy(cx, cy):
     return (0.5, 0.5) if CENTER_POSITIONS else (cx, cy)
@@ -106,12 +117,13 @@ def full_frame_exr(png, rect, fw, fh, exr):
 
 
 def _text_size(px, fw, fh):
-    """Size de TextPlus: Fusion lo mide como fracción del ALTO del frame.
+    """Size de TextPlus a partir del font-size en px del diseño.
 
-    Verificado por el usuario en Resolve 21: normalizar por el ancho deja el
-    texto al 1080/1920 = 0,5625 del tamaño del diseño en un frame 16:9.
+    Fusion lo mide como fracción del alto del frame, con un rendimiento real
+    ~1,21x mayor (ver TEXT_SIZE_SCALE). Dividir por el ancho dejaba el texto al
+    0,5625; dividir sólo por el alto lo dejaba ~1,21x grande.
     """
-    return round(float(px or 17) / (fh or 1920.0), 6)
+    return round(float(px or 17) / ((fh or 1920.0) * TEXT_SIZE_SCALE), 6)
 
 
 def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):

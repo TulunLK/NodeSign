@@ -223,11 +223,14 @@ Para conservar el layout exacto del diseño, poner `CENTER_POSITIONS = False` en
 
 ### Tamaños de texto
 
-Fusion mide el `Size` de un `TextPlus` como fracción del **alto** del frame (no del
-ancho): en un frame de 1920×1080, `Size = 0.1` son ~108 px de texto. El generador
-convierte `font_size_px` del diseño con `_text_size()` → `px / alto_del_frame`. Si se
-normalizara por el ancho (bug corregido el 2026-11-30), el texto saldría al
-`1080/1920 = 0,5625` del tamaño del diseño.
+Fusion no mide el `Size` de un `TextPlus` como una fracción limpia del alto del
+frame: con `Size = px / alto` el texto sale ~1,21× más grande que en Figma (medido en
+Resolve 21 con Montserrat comparando el ancho de una línea contra la imagen de
+referencia, usando la franja —máscara, escala fiable— como regla). Por eso el
+generador aplica `TEXT_SIZE_SCALE = 1.21` en `_text_size()`:
+`Size = font_size_px / (alto * 1.21)`. Referencia en 1080p: 105 px → 0.0803,
+40 px → 0.0306. Para recalibrar con otra fuente o formato, medir en el visor el
+ancho del texto y el de una máscara conocida y ajustar la constante en `d2f/comp.py`.
 
 ## Qué genera
 

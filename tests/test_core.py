@@ -262,7 +262,7 @@ class PresetTest(unittest.TestCase):
         self.assertTrue(block.lstrip("\t").startswith("Titulo = GroupOperator {"))
         self.assertIn('StyledText = Input { Value = "REPRODUCIR" }', block)
         self.assertIn('Font = Input { Value = "Inter" }', block)
-        self.assertIn("Size = Input { Value = 0.015741 }", block)  # 17/1080: Fusion mide por alto
+        self.assertIn("Size = Input { Value = 0.013009 }", block)  # 17/(1080*1.21)
         self.assertIn("Center = Input { Value = { 0.521354, 0.789815 } }", block)
         self.assertIn("Blue1 = Input { Value = 1.0 }", block)
         self.assertNotIn("GlobalOut", block)
