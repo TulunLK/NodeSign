@@ -197,7 +197,7 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
         "\t\t\t\tFont = Input {{ Value = {font} }},\n"
         "\t\t\t\tStyle = Input {{ Value = {style} }},\n"
         "\t\t\t\tSize = Input {{ Value = {size} }},\n"
-        "\t\t\t\tTracking = Input {{ Value = {track} }},\n"
+        "\t\t\t\tCharacterSpacing = Input {{ Value = {track} }},\n"
         "\t\t\t\tRed1 = Input {{ Value = {r} }},\n"
         "\t\t\t\tGreen1 = Input {{ Value = {g} }},\n"
         "\t\t\t\tBlue1 = Input {{ Value = {b} }},\n"
@@ -849,7 +849,7 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = _upsert_input(tool, "Style",
                          "Value = " + lua_q(t.get("font_style") or "Bold"))
     tool = _upsert_input(tool, "Size", "Value = %s" % size)
-    tool = _upsert_input(tool, "Tracking",
+    tool = _upsert_input(tool, "CharacterSpacing",
                          "Value = %s" % text_tracking(t.get("font_size_px")))
     tool = _upsert_input(tool, "Center", "Value = { %s, %s }" % (cx, cy))
     for k, v in (("Red1", r), ("Green1", g), ("Blue1", b), ("Alpha1", 1)):

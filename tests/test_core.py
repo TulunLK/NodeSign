@@ -819,7 +819,7 @@ class TrackingTest(unittest.TestCase):
             with open(path) as f:
                 text = f.read()
         m.tearDown()
-        self.assertIn("Tracking = Input { Value = 1.015 }", text)  # 17 px
+        self.assertIn("CharacterSpacing = Input { Value = 1.015 }", text)  # 17 px
 
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
