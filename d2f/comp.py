@@ -33,6 +33,10 @@ CENTER_POSITIONS = True
 # este factor por la razón observada.
 DEFAULT_TEXT_SIZE_SCALE = 1.21
 TEXT_SIZE_CALIB = "~/.config/design2fusion/text-size.json"
+# Tracking (avance entre caracteres) medido en Resolve 21 con Montserrat Black:
+# a 40 px el motor de Fusion junta de más (hace falta 1.015) y a 105 px separa
+# de más (0.995). Las alturas ya son exactas, así que sólo se corrige el ancho.
+TEXT_TRACKING_POINTS = ((40.0, 1.015), (105.0, 0.995))
 _TEXT_SCALE_CACHE = {}
 
 
@@ -143,6 +147,23 @@ def full_frame_exr(png, rect, fw, fh, exr):
             os.remove(tmp)
 
 
+def text_tracking(px):
+    """Tracking de TextPlus para un font-size en px (interpolación de los puntos).
+
+    Fuera del rango calibrado se extrapola, con límites 0.95-1.08 para no
+    deformar texto muy grande o muy chico.
+    """
+    px = float(px or 17)
+    (p0, t0), (p1, t1) = TEXT_TRACKING_POINTS
+    if px <= p0:
+        t = t0
+    elif px >= p1:
+        t = t1
+    else:
+        t = t0 + (t1 - t0) * (px - p0) / (p1 - p0)
+    return round(min(max(t, 0.95), 1.08), 4)
+
+
 def _text_size(px, fw, fh):
     """Size de TextPlus a partir del font-size en px del diseño.
 
@@ -176,6 +197,7 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
         "\t\t\t\tFont = Input {{ Value = {font} }},\n"
         "\t\t\t\tStyle = Input {{ Value = {style} }},\n"
         "\t\t\t\tSize = Input {{ Value = {size} }},\n"
+        "\t\t\t\tTracking = Input {{ Value = {track} }},\n"
         "\t\t\t\tRed1 = Input {{ Value = {r} }},\n"
         "\t\t\t\tGreen1 = Input {{ Value = {g} }},\n"
         "\t\t\t\tBlue1 = Input {{ Value = {b} }},\n"
@@ -190,7 +212,8 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     ).format(name=name, fw=fw, fh=fh, styled=styled,
              font=lua_q(t.get("font_family") or ""),
              style=lua_q(t.get("font_style") or ""),
-             size=size, r=r, g=g, b=b,
+             size=size, track=text_tracking(t.get("font_size_px")),
+             r=r, g=g, b=b,
              cx=round(cx / fw, 6), cy=round(1.0 - cy / fh, 6),
              ang=lay.get("rotation_deg") or 0,
              px=pos[0], py=pos[1])
@@ -826,6 +849,8 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = _upsert_input(tool, "Style",
                          "Value = " + lua_q(t.get("font_style") or "Bold"))
     tool = _upsert_input(tool, "Size", "Value = %s" % size)
+    tool = _upsert_input(tool, "Tracking",
+                         "Value = %s" % text_tracking(t.get("font_size_px")))
     tool = _upsert_input(tool, "Center", "Value = { %s, %s }" % (cx, cy))
     for k, v in (("Red1", r), ("Green1", g), ("Blue1", b), ("Alpha1", 1)):
         tool = _upsert_input(tool, k, "Value = %s" % v)

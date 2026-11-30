@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from d2f.comp import _hex_of, generate_comp, lua_q, node_name  # noqa: E402
+from d2f.comp import (_hex_of, generate_comp, lua_q, node_name,  # noqa: E402
+                      text_tracking)
 from d2f.model import slug  # noqa: E402
 from d2f.settings import KIT, write_kit  # noqa: E402
 
@@ -794,6 +795,31 @@ class TextScaleTest(unittest.TestCase):
         self.addCleanup(setattr, self.C, "TEXT_SIZE_CALIB", old)
         self.assertAlmostEqual(self.C.text_size_scale(), 1.5, 6)
 
+
+
+class TrackingTest(unittest.TestCase):
+    """Tracking calibrado en Resolve 21 (ancho de avance, no altura)."""
+
+    def test_puntos_medidos(self):
+        self.assertEqual(text_tracking(40), 1.015)
+        self.assertEqual(text_tracking(105), 0.995)
+
+    def test_interpola(self):
+        self.assertAlmostEqual(text_tracking(72.5), 1.005, places=4)
+
+    def test_limites(self):
+        self.assertEqual(text_tracking(8), 1.015)
+        self.assertEqual(text_tracking(400), 0.995)
+
+    def test_comp_lleva_tracking(self):
+        m = CompTest()
+        m.setUp()
+        with tempfile.TemporaryDirectory() as out:
+            path = generate_comp(m.manifest, out, log=lambda *_: None)
+            with open(path) as f:
+                text = f.read()
+        m.tearDown()
+        self.assertIn("Tracking = Input { Value = 1.015 }", text)  # 17 px
 
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):

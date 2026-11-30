@@ -237,6 +237,17 @@ recalibrarlo: `D2F_TEXT_SIZE_SCALE` (variable de entorno) → `~/.config/design2
 otra fuente o formato alcanza con medir en el visor el ancho del texto y el de una
 máscara conocida (la franja es la regla más fiable) y cambiar el número en el JSON.
 
+### Ancho de línea (tracking)
+
+Con la altura ya exacta, el ancho entre caracteres de Fusion no coincide con el de
+Figma/FigCraft: a 40 px el texto queda ~1,5 % corto y a 105 px ~0,5 % largo (medido en
+Resolve 21 con Montserrat Black, comparando contra la imagen de referencia). El
+generador corrige eso con la curva `TEXT_TRACKING_POINTS = ((40, 1.015), (105, 0.995))`
+vía `text_tracking()`, que interpola linealmente y satura fuera del rango. Se emite como
+`Tracking` en cada `TextPlus` (y en el `Template` de las macros de texto de Reactor), de
+modo que el ancho coincide con el diseño sin tocar nada a mano. Para recalibrar, cambiar
+los dos puntos en `d2f/comp.py`.
+
 ## Qué genera
 
 ```
