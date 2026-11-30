@@ -105,9 +105,18 @@ def full_frame_exr(png, rect, fw, fh, exr):
             os.remove(tmp)
 
 
+def _text_size(px, fw, fh):
+    """Size de TextPlus: Fusion lo mide como fracción del ALTO del frame.
+
+    Verificado por el usuario en Resolve 21: normalizar por el ancho deja el
+    texto al 1080/1920 = 0,5625 del tamaño del diseño en un frame 16:9.
+    """
+    return round(float(px or 17) / (fh or 1920.0), 6)
+
+
 def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     t = lay["text"]
-    size = round(float(t.get("font_size_px") or 17) / fw, 6)
+    size = _text_size(t.get("font_size_px"), fw, fh)
     r, g, b = _hex_of(t.get("color"))
     cx, cy = lay["center_x"], lay["center_y"]
     cx, cy = (fw / 2.0, fh / 2.0) if CENTER_POSITIONS else (cx, cy)
@@ -764,7 +773,7 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = group[ts[0]:ts[1]]
 
     t = lay["text"]
-    size = round(float(t.get("font_size_px") or 17) / fw, 6)
+    size = _text_size(t.get("font_size_px"), fw, fh)
     r, g, b = _hex_of(t.get("color"))
     cx = round(lay["center_x"] / fw, 6)
     cy = round(1.0 - lay["center_y"] / fh, 6)

@@ -221,6 +221,14 @@ recentran porque la posición viaja horneada en la imagen.
 Para conservar el layout exacto del diseño, poner `CENTER_POSITIONS = False` en
 `d2f/comp.py`.
 
+### Tamaños de texto
+
+Fusion mide el `Size` de un `TextPlus` como fracción del **alto** del frame (no del
+ancho): en un frame de 1920×1080, `Size = 0.1` son ~108 px de texto. El generador
+convierte `font_size_px` del diseño con `_text_size()` → `px / alto_del_frame`. Si se
+normalizara por el ancho (bug corregido el 2026-11-30), el texto saldría al
+`1080/1920 = 0,5625` del tamaño del diseño.
+
 ## Qué genera
 
 ```
