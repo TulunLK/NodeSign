@@ -229,8 +229,13 @@ Resolve 21 con Montserrat comparando el ancho de una línea contra la imagen de
 referencia, usando la franja —máscara, escala fiable— como regla). Por eso el
 generador aplica `TEXT_SIZE_SCALE = 1.21` en `_text_size()`:
 `Size = font_size_px / (alto * 1.21)`. Referencia en 1080p: 105 px → 0.0803,
-40 px → 0.0306. Para recalibrar con otra fuente o formato, medir en el visor el
-ancho del texto y el de una máscara conocida y ajustar la constante en `d2f/comp.py`.
+40 px → 0.0306.
+
+El factor se lee de forma automática y no hace falta tocar el código para
+recalibrarlo: `D2F_TEXT_SIZE_SCALE` (variable de entorno) → `~/.config/design2fusion/text-size.json`
+(`{"scale": 1.21}`) → `DEFAULT_TEXT_SIZE_SCALE` en `d2f/comp.py`. Para recalibrar con
+otra fuente o formato alcanza con medir en el visor el ancho del texto y el de una
+máscara conocida (la franja es la regla más fiable) y cambiar el número en el JSON.
 
 ## Qué genera
 

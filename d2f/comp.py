@@ -31,7 +31,34 @@ CENTER_POSITIONS = True
 # la franja (máscara, escala fiable) como regla. Para recalibrar: generar un
 # comp, medir en el visor el ancho del texto y el de la franja y multiplicar
 # este factor por la razón observada.
-TEXT_SIZE_SCALE = 1.21
+DEFAULT_TEXT_SIZE_SCALE = 1.21
+TEXT_SIZE_CALIB = "~/.config/design2fusion/text-size.json"
+_TEXT_SCALE_CACHE = {}
+
+
+def text_size_scale():
+    """Factor de corrección del Size de TextPlus (calibración guardada).
+
+    Orden: variable de entorno D2F_TEXT_SIZE_SCALE → ~/.config/design2fusion/
+    text-size.json ({"scale": 1.21}) → DEFAULT_TEXT_SIZE_SCALE. Así se recalibra
+    una vez por equipo/fuente sin tocar el código.
+    """
+    env = os.environ.get("D2F_TEXT_SIZE_SCALE")
+    if env:
+        try:
+            return float(env)
+        except ValueError:
+            pass
+    if "scale" not in _TEXT_SCALE_CACHE:
+        scale = DEFAULT_TEXT_SIZE_SCALE
+        path = os.path.expanduser(TEXT_SIZE_CALIB)
+        try:
+            with open(path, encoding="utf-8") as f:
+                scale = float(json.load(f).get("scale") or scale)
+        except (OSError, ValueError, AttributeError):
+            pass
+        _TEXT_SCALE_CACHE["scale"] = scale
+    return _TEXT_SCALE_CACHE["scale"]
 
 
 def _center_xy(cx, cy):
@@ -123,7 +150,7 @@ def _text_size(px, fw, fh):
     ~1,21x mayor (ver TEXT_SIZE_SCALE). Dividir por el ancho dejaba el texto al
     0,5625; dividir sólo por el alto lo dejaba ~1,21x grande.
     """
-    return round(float(px or 17) / ((fh or 1920.0) * TEXT_SIZE_SCALE), 6)
+    return round(float(px or 17) / ((fh or 1920.0) * text_size_scale()), 6)
 
 
 def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -763,6 +764,35 @@ for line in sys.stdin:
         with M.MCP(read_roots=(d,), write_roots=(d,)) as m:
             args = m.call("ping")
         self.assertEqual(args, ["mcp"])
+
+
+class TextScaleTest(unittest.TestCase):
+    """Calibración del Size de TextPlus: entorno y archivo de config."""
+
+    def setUp(self):
+        import d2f.comp as C
+        self.C = C
+        C._TEXT_SCALE_CACHE.clear()
+        self.addCleanup(C._TEXT_SCALE_CACHE.clear)
+
+    def test_factor_por_defecto(self):
+        self.assertAlmostEqual(self.C.text_size_scale(), 1.21, 6)
+        self.assertEqual(self.C._text_size(105, 1920, 1080), 0.080349)
+
+    def test_variable_de_entorno(self):
+        with mock.patch.dict(os.environ, {"D2F_TEXT_SIZE_SCALE": "2"}):
+            self.assertAlmostEqual(self.C._text_size(100, 1920, 1000), 0.05, 6)
+
+    def test_archivo_de_calibracion(self):
+        d = tempfile.mkdtemp(prefix="d2f-cal-")
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "text-size.json")
+        with open(path, "w") as f:
+            json.dump({"scale": 1.5}, f)
+        old = self.C.TEXT_SIZE_CALIB
+        self.C.TEXT_SIZE_CALIB = path
+        self.addCleanup(setattr, self.C, "TEXT_SIZE_CALIB", old)
+        self.assertAlmostEqual(self.C.text_size_scale(), 1.5, 6)
 
 
 class UtilTest(unittest.TestCase):
