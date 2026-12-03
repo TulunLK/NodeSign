@@ -846,5 +846,72 @@ class UtilTest(unittest.TestCase):
                 self.assertIn("Tools = ordered()", text)
 
 
+class CalibTest(unittest.TestCase):
+    """Comp de calibración tipográfica y medición del render."""
+
+    def test_parse_spec(self):
+        from d2f.calib import parse_spec
+        self.assertEqual(parse_spec("Montserrat:Black"), ("Montserrat", "Black"))
+        self.assertEqual(parse_spec("Inter"), ("Inter", None))
+
+    def test_comp_de_calibracion(self):
+        from d2f.calib import write_calibration
+        d = tempfile.mkdtemp(prefix="d2f-calib-")
+        self.addCleanup(shutil.rmtree, d, True)
+        pairs = write_calibration([("Montserrat", "Black"), ("Inter", "Regular")], d)
+        self.assertEqual(len(pairs), 1)
+        comp, meta_path = pairs[0]
+        with open(comp) as f:
+            text = f.read()
+        self.assertTrue(balanced(text))
+        self.assertEqual(text.count("= TextPlus"), 4)
+        with open(meta_path) as f:
+            meta = json.load(f)
+        self.assertEqual(len(meta["rows"]), 4)
+        row = meta["rows"][0]
+        self.assertAlmostEqual(row["size"], row["px"] / 1080.0, 6)
+        self.assertEqual(meta["sample"], "AMANDA CARTER")
+
+    def test_medicion_del_render(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("sin Pillow")
+        from d2f.calib import measure, write_calibration
+        d = tempfile.mkdtemp(prefix="d2f-medir-")
+        self.addCleanup(shutil.rmtree, d, True)
+        (_comp, meta_path) = write_calibration([("Montserrat", "Black")], d)[0]
+        with open(meta_path) as f:
+            meta = json.load(f)
+        im = Image.new("RGB", (1920, 1080), (0, 0, 0))
+        dr = ImageDraw.Draw(im)
+        esperados = {}
+        for i, r in enumerate(meta["rows"]):
+            cy = (1 - r["y"]) * 1080
+            w = 700 + i * 100
+            h = r["px"] * 0.7
+            dr.rectangle([300, cy - h / 2, 300 + w, cy + h / 2],
+                         fill=(255, 255, 255))
+            esperados[r["name"]] = w
+        png = os.path.join(d, "frame.png")
+        im.save(png)
+        res = measure(png)
+        for r in res["rows"]:
+            self.assertAlmostEqual(r["measured"]["w"], esperados[r["name"]],
+                                   delta=2)
+        self.assertIn("Montserrat", res["fonts"])
+
+    def test_avances_de_la_fuente(self):
+        if not shutil.which("fc-match"):
+            self.skipTest("sin fontconfig")
+        from d2f import fonts
+        d = fonts.describe("Montserrat", "Black", "AMANDA CARTER")
+        if not d:
+            self.skipTest("Montserrat no instalada")
+        self.assertEqual(d["upem"], 1000)
+        self.assertEqual(d["cap"], 700)
+        self.assertAlmostEqual(d["advance_em"], 9.669, 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

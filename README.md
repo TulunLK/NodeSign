@@ -85,6 +85,9 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--doc-macro PRESET` | escribe la ficha Markdown de la macro (`all` = todas las instaladas) |
 | `--doc-out DIR` | carpeta para `--doc-macro` (por defecto `<salida>/macros`) |
 | `--vonk` | enlaza los textos a un JSON editable con Vonk Ultra en vez de hornearlos |
+| `--calibrate-font FAMILIA[:ESTILO] ...` | genera el comp de calibración tipográfica (varias fuentes, 3 por comp) |
+| `--measure-calibration PNG` | mide el render del comp de calibración (alto, ancho por px, escala em) |
+| `--calibration-meta JSON` | json de medidas si no está junto al PNG |
 | `--desktop` | abre la app GTK4 nativa |
 | `--version` | versión |
 
@@ -244,9 +247,34 @@ Figma/FigCraft: a 40 px el texto queda ~1,5 % corto y a 105 px ~0,5 % largo (med
 Resolve 21 con Montserrat Black, comparando contra la imagen de referencia). El
 generador corrige eso con la curva `TEXT_TRACKING_POINTS = ((40, 1.015), (105, 0.995))`
 vía `text_tracking()`, que interpola linealmente y satura fuera del rango. Se emite como
-`Tracking` en cada `TextPlus` (y en el `Template` de las macros de texto de Reactor), de
+`CharacterSpacing` en cada `TextPlus` (y en el `Template` de las macros de texto de Reactor), de
 modo que el ancho coincide con el diseño sin tocar nada a mano. Para recalibrar, cambiar
 los dos puntos en `d2f/comp.py`.
+
+### Calibrar otras fuentes
+
+El ancho depende de las avanzadas de cada fuente, así que para una fuente nueva conviene
+medirla en vez de suponer:
+
+```bash
+design2fusion --calibrate-font "Montserrat:Black" "Inter:Regular" "Georgia:Regular" \
+    -o ~/Documentos/MotionGraphic/design2fusion/calibracion
+```
+
+Genera `calibracion.comp` (3 fuentes por comp, textos de la muestra `AMANDA CARTER` a
+40 y 105 px, `Size = px / 1080` **sin** el factor 1,21, `CharacterSpacing = 1`) y
+`calibracion.json` con la muestra, las posiciones y las métricas de cada fuente
+(`unitsPerEm`, `capHeight`, ancho en em leído de `hmtx`). Abrí el comp en Resolve,
+renderizá un frame PNG 1920×1080 (fondo negro incluido) y corré:
+
+```bash
+design2fusion --measure-calibration ~/Descargas/calibracion_0001.png
+```
+
+Mide la tinta de cada fila y muestra `W/px`, `W/avance` y la **escala em**
+(`alto_tinta / (capHeight/unitsPerEm · px)`), que es el factor que hay que poner en
+`TEXT_SIZE_SCALE` si difiere de 1,21. El PN se lee con Pillow (dependencia existente);
+el parser de fuentes (`d2f/fonts.py`) es propio y no necesita FreeType.
 
 ## Qué genera
 

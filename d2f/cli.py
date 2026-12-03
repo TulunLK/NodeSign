@@ -279,6 +279,12 @@ def main(argv=None):
     ap.add_argument("--vonk", action="store_true",
                     help="enlaza los textos a un JSON editable con Vonk Ultra "
                          "(si no está instalado, los textos quedan horneados)")
+    ap.add_argument("--calibrate-font", nargs="+", metavar="FAMILIA[:ESTILO]",
+                    help="genera un comp de calibración tipográfica (repetible)")
+    ap.add_argument("--measure-calibration", metavar="PNG",
+                    help="mide un render del comp de calibración")
+    ap.add_argument("--calibration-meta", metavar="JSON",
+                    help="json de medidas si no está junto al PNG")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -300,6 +306,20 @@ def main(argv=None):
         return _print_macro_params(a.list_macro_params)
     if a.doc_macro:
         return _write_docs(a.doc_macro, a.doc_out)
+    if a.calibrate_font:
+        from .calib import parse_spec, write_calibration
+        out = a.out or os.path.join(OUT_BASE, "calibracion")
+        pairs = write_calibration([parse_spec(x) for x in a.calibrate_font], out)
+        for cpath, mpath in pairs:
+            print("comp    : %s" % cpath)
+            print("medidas : %s" % mpath)
+        print("\nAbrí el comp en Resolve, renderizá un frame PNG 1920x1080 y "
+              "corré:\n  design2fusion --measure-calibration <frame.png>")
+        return 0
+    if a.measure_calibration:
+        from .calib import measure, print_report
+        print_report(measure(a.measure_calibration, a.calibration_meta))
+        return 0
     if not a.src:
         ap.error("falta el archivo de entrada")
 
