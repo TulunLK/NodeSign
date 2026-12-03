@@ -285,6 +285,9 @@ def main(argv=None):
                     help="mide un render del comp de calibración")
     ap.add_argument("--calibration-meta", metavar="JSON",
                     help="json de medidas si no está junto al PNG")
+    ap.add_argument("--write-fonts", action="store_true",
+                    help="guarda los factores medidos en "
+                         "~/.config/design2fusion/fonts.json")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -317,8 +320,11 @@ def main(argv=None):
               "corré:\n  design2fusion --measure-calibration <frame.png>")
         return 0
     if a.measure_calibration:
-        from .calib import measure, print_report
-        print_report(measure(a.measure_calibration, a.calibration_meta))
+        from .calib import measure, print_report, save_fonts
+        res = measure(a.measure_calibration, a.calibration_meta)
+        print_report(res)
+        if a.write_fonts and res.get("fonts"):
+            print("\narchivo: %s" % save_fonts(res))
         return 0
     if not a.src:
         ap.error("falta el archivo de entrada")

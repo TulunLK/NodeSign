@@ -37,7 +37,11 @@ TEXT_SIZE_CALIB = "~/.config/design2fusion/text-size.json"
 # a 40 px el motor de Fusion junta de más (hace falta 1.015) y a 105 px separa
 # de más (0.995). Las alturas ya son exactas, así que sólo se corrige el ancho.
 TEXT_TRACKING_POINTS = ((40.0, 1.015), (105.0, 0.995))
+# Factores por fuente que escribe `--measure-calibration --write-fonts`:
+# {"Montserrat": {"size_scale": 1.18, "tracking": [[40, 1.03], [105, 0.99]]}}
+FONTS_CALIB = "~/.config/design2fusion/fonts.json"
 _TEXT_SCALE_CACHE = {}
+_FONTS_CACHE = {}
 
 
 def text_size_scale():
@@ -63,6 +67,22 @@ def text_size_scale():
             pass
         _TEXT_SCALE_CACHE["scale"] = scale
     return _TEXT_SCALE_CACHE["scale"]
+
+
+def font_calib(family=None):
+    """Factores calibrados de una familia, o {} si no hay entrada."""
+    if not family:
+        return {}
+    if "all" not in _FONTS_CACHE:
+        path = os.path.expanduser(os.environ.get("D2F_FONTS_JSON", FONTS_CALIB))
+        data = {}
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            pass
+        _FONTS_CACHE["all"] = data if isinstance(data, dict) else {}
+    return _FONTS_CACHE["all"].get(family) or {}
 
 
 def _center_xy(cx, cy):
@@ -147,36 +167,45 @@ def full_frame_exr(png, rect, fw, fh, exr):
             os.remove(tmp)
 
 
-def text_tracking(px):
-    """Tracking de TextPlus para un font-size en px (interpolación de los puntos).
+def text_tracking(px, family=None):
+    """CharacterSpacing de TextPlus para un font-size en px.
 
-    Fuera del rango calibrado se extrapola, con límites 0.95-1.08 para no
-    deformar texto muy grande o muy chico.
+    Si la familia tiene calibración propia (fonts.json) se interpola entre sus
+    puntos; si no, se usa la curva general de Montserrat.
     """
     px = float(px or 17)
-    (p0, t0), (p1, t1) = TEXT_TRACKING_POINTS
+    pts = font_calib(family).get("tracking")
+    if pts:
+        pts = sorted((float(a), float(b)) for a, b in pts)
+        if len(pts) == 1:
+            return round(pts[0][1], 4)
+        (p0, t0), (p1, t1) = pts[0], pts[-1]
+    else:
+        (p0, t0), (p1, t1) = TEXT_TRACKING_POINTS
     if px <= p0:
         t = t0
     elif px >= p1:
         t = t1
     else:
         t = t0 + (t1 - t0) * (px - p0) / (p1 - p0)
-    return round(min(max(t, 0.95), 1.08), 4)
+    lo, hi = (0.9, 1.15) if pts else (0.95, 1.08)
+    return round(min(max(t, lo), hi), 4)
 
 
-def _text_size(px, fw, fh):
+def _text_size(px, fw, fh, family=None):
     """Size de TextPlus a partir del font-size en px del diseño.
 
     Fusion lo mide como fracción del alto del frame, con un rendimiento real
     ~1,21x mayor (ver TEXT_SIZE_SCALE). Dividir por el ancho dejaba el texto al
     0,5625; dividir sólo por el alto lo dejaba ~1,21x grande.
     """
-    return round(float(px or 17) / ((fh or 1920.0) * text_size_scale()), 6)
+    scale = font_calib(family).get("size_scale") or text_size_scale()
+    return round(float(px or 17) / ((fh or 1920.0) * scale), 6)
 
 
 def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     t = lay["text"]
-    size = _text_size(t.get("font_size_px"), fw, fh)
+    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"))
     r, g, b = _hex_of(t.get("color"))
     cx, cy = lay["center_x"], lay["center_y"]
     cx, cy = (fw / 2.0, fh / 2.0) if CENTER_POSITIONS else (cx, cy)
@@ -212,7 +241,8 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     ).format(name=name, fw=fw, fh=fh, styled=styled,
              font=lua_q(t.get("font_family") or ""),
              style=lua_q(t.get("font_style") or ""),
-             size=size, track=text_tracking(t.get("font_size_px")),
+             size=size, track=text_tracking(t.get("font_size_px"),
+                                            t.get("font_family")),
              r=r, g=g, b=b,
              cx=round(cx / fw, 6), cy=round(1.0 - cy / fh, 6),
              ang=lay.get("rotation_deg") or 0,
@@ -835,7 +865,7 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = group[ts[0]:ts[1]]
 
     t = lay["text"]
-    size = _text_size(t.get("font_size_px"), fw, fh)
+    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"))
     r, g, b = _hex_of(t.get("color"))
     cx = round(lay["center_x"] / fw, 6)
     cy = round(1.0 - lay["center_y"] / fh, 6)
@@ -850,7 +880,8 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
                          "Value = " + lua_q(t.get("font_style") or "Bold"))
     tool = _upsert_input(tool, "Size", "Value = %s" % size)
     tool = _upsert_input(tool, "CharacterSpacing",
-                         "Value = %s" % text_tracking(t.get("font_size_px")))
+                         "Value = %s" % text_tracking(
+                             t.get("font_size_px"), t.get("font_family")))
     tool = _upsert_input(tool, "Center", "Value = { %s, %s }" % (cx, cy))
     for k, v in (("Red1", r), ("Green1", g), ("Blue1", b), ("Alpha1", 1)):
         tool = _upsert_input(tool, k, "Value = %s" % v)

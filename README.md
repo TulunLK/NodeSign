@@ -253,72 +253,36 @@ los dos puntos en `d2f/comp.py`.
 
 ### Calibrar otras fuentes
 
-El ancho depende de las avanzadas de cada fuente, así que para una fuente nueva conviene
-medirla en vez de suponer:
+El ancho depende de las avanzadas de cada fuente, así que conviene medirla:
 
 ```bash
-design2fusion --calibrate-font "Montserrat:Black" "Inter:Regular" "Georgia:Regular" \
-    -o ~/Documentos/MotionGraphic/design2fusion/calibracion
+design2fusion --calibrate-font "Montserrat:Black" "Inter:Regular" \
+    -o ~/Descargas/calibracion
 ```
 
-Genera `calibracion.comp` (3 fuentes por comp, textos de la muestra `AMANDA CARTER` a
-40 y 105 px, `Size = px / 1080` **sin** el factor 1,21, `CharacterSpacing = 1`) y
-`calibracion.json` con la muestra, las posiciones y las métricas de cada fuente
-(`unitsPerEm`, `capHeight`, ancho en em leído de `hmtx`). Abrí el comp en Resolve,
-renderizá un frame PNG 1920×1080 (fondo negro incluido) y corré:
+Genera `calibracion.comp` (2 fuentes por comp) con 4 filas por fuente: la muestra
+`AMANDA CARTER Agjy` a 40 y 105 px, cada tamaño con `CharacterSpacing` 1,0 **y** 1,1.
+El `Size` va crudo (`px / 1080`, sin el factor 1,21) para poder deducir el factor real.
+Abrí el comp en Resolve, exportá un frame PNG 1920×1080 y corré:
 
 ```bash
-design2fusion --measure-calibration ~/Descargas/calibracion_0001.png
+design2fusion --measure-calibration ~/Descargas/calibracion_0001.png --write-fonts
 ```
 
-Mide la tinta de cada fila y muestra `W/px`, `W/avance` y la **escala em**
-(`alto_tinta / (capHeight/unitsPerEm · px)`), que es el factor que hay que poner en
-`TEXT_SIZE_SCALE` si difiere de 1,21. El PN se lee con Pillow (dependencia existente);
-el parser de fuentes (`d2f/fonts.py`) es propio y no necesita FreeType.
+Mide la tinta de cada fila y la compara con **Pango** (los mismos contornos de la
+fuente, sin Fusion de por medio), así no hace falta una imagen de referencia del
+diseño. Con las dos filas del mismo tamaño resuelve por interpolación el
+`CharacterSpacing` que iguala el ancho, y con la altura calcula el `size_scale`.
+`--write-fonts` lo guarda en `~/.config/design2fusion/fonts.json`:
 
-## Qué genera
-
-```
-<frame>/
-├── manifest.json                 geometría, texto, vidrio y efectos de cada capa
-├── referencia.png                el frame completo renderizado (para comparar)
-├── capas/
-│   ├── 01_Panel.png              capa con su caja exacta (alpha real)
-│   └── 01_Panel_mask.png         silueta limpia del vidrio (para tu Blur)
-├── fusion/
-│   ├── Slide.comp                un nodo por capa (+ SoftGlow en vidrios y macros si se piden)
-│   ├── Slide_textos.json         solo con --vonk: textos editables que lee el comp
-│   └── 01_Panel.exr              cada capa a frame completo (1920×1080, 16-bit)
-└── kit/
-    ├── MediaIn.setting
-    ├── TextPlus_Montserrat_Bold.setting
-    ├── TextPlus_Inter_Bold.setting
-    ├── Blur.setting
-    ├── Merge.setting
-    └── SoftGlow.setting
+```json
+{ "Montserrat": { "size_scale": 1.18, "tracking": [[40, 1.03], [105, 0.99]] } }
 ```
 
-Los nombres de nodo son los de tus capas, con espacios reemplazados por `_`
-(`Text 1` → `Text_1`), porque Fusion usa el nombre como identificador.
-
-## En Resolve
-
-1. Poné tu video o imagen de fondo en **V1**.
-2. Clic derecho sobre el clip → **Fusion Clip**.
-3. En la página Fusion: **Fusion → Import Comp** → elegí `fusion/<frame>.comp`.
-4. Aparecen los nodos sueltos, ya nombrados y posicionados: los `TextPlus` con tu texto
-   editable y los `Loader` con la capa en su lugar.
-5. Conectá lo que necesites. No hay MediaIn ni Merge: la base es tuya.
-
-## Formatos de entrada
-
-| Formato | Cómo entra | Notas |
-| --- | --- | --- |
-| `.figcraft` | directo | el más fiel |
-| `.penpot` | `figcraft-cli convert` | se pierden glass, ruido y texturas (Penpot no los tiene) |
-| `.json` (REST de Figma) | `figcraft-cli convert` | **exige la carpeta `images/` al lado**, si no FigCraft exporta un placeholder gris sin avisar |
-| `.fig` | `figcraft-cli convert` | experimental |
-| URL / file key de Figma | delega en `figma2fusion` | renderiza por la API REST, siempre 1x |
+A partir de ahí el generador usa esos valores para esa familia (`_text_size()` y
+`text_tracking()` los consultan); el resto sigue con el 1,21 y la curva general. El
+parser de fuentes (`d2f/fonts.py`) es propio; la referencia de Pango se usa sólo al
+medir y, si no está disponible, se avisa.
 
 ## Límites conocidos
 
