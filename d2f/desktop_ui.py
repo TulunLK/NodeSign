@@ -815,7 +815,9 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.add_response("ok", "OK")
         dialog.set_default_response("ok")
         dialog.set_close_response("ok")
-        dialog.present(self)
+        # Adw.MessageDialog: present() sin argumentos; el padre va en la
+        # creación de la ventana, no acá (GTK4 no acepta present(parent)).
+        dialog.present()
 
     def on_update_clicked(self, _btn):
         if getattr(sys, "frozen", False):
