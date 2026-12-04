@@ -275,7 +275,39 @@ elige a mano.
 En la app hay una sección **Calibración de fuentes** que se activa sola cuando el
 diseño usa una familia que no está en la base: muestra la fuente y los px,
 pedís el `.comp` de Fusion, calculás y se guarda; la próxima conversión ya sale
-calibrada (y regenera el comp al terminar).
+calibrada (y regenera el comp al terminar). La CLI avisa lo mismo después de
+convertir: lista las fuentes sin calibrar y sugiere el comando exacto.
+
+### Base de calibración (`fonts.json`)
+
+El archivo del usuario (`~/.config/design2fusion/fonts.json`, se puede mover con
+la variable `D2F_FONTS_JSON`) usa el esquema v2, por **familia → estilo**:
+
+```json
+{
+ "version": 2,
+ "fonts": {
+  "Inter": {
+   "Regular": {"size_scale": 1.17, "tracking": [[40, 1.0], [105, 1.0]],
+               "source": "pair", "calibrated_at": "2026-12-04"}
+  }
+ }
+}
+```
+
+- Cada entrada guarda su procedencia (`source`: `pair`, `pango` o
+  `measured-pair`) y, cuando aplica, los datos de la medición
+  (`figcraft_px`, `fusion_size`, `frame_height`, `calibrated_at`).
+- La clave `"*"` significa «vale para toda la familia»; es lo que usan las
+  entradas viejas sin estilo, que se migran en memoria al leerlas (y se
+  reescriben en v2 al guardar).
+- Prioridad al buscar: **usuario → base medida incluida → factor por defecto**.
+  La base incluida (`d2f/data/fonts_predefinidos.json`) sólo trae lo medido en
+  Resolve 21: Inter Regular 1,17 y Montserrat Black 1,16, con
+  `"source": "measured-pair"`. No se inventan valores: una fuente que no está
+  queda «sin calibrar» y la app/CLI lo dicen.
+- El estilo es parte de la clave: calibrar Inter Regular **no** marca Inter Bold
+  como calibrada.
 
 ### Calibrar otras fuentes (referencia Pango)
 

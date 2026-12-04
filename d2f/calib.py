@@ -14,7 +14,7 @@ import json
 import os
 import re
 
-from . import fonts
+from . import fontdb, fonts
 from .comp import lua_q, tool_block
 
 SAMPLE = "AMANDA CARTER Agjy"
@@ -23,6 +23,11 @@ SPACINGS = (1.0, 1.1)
 MAX_FONTS = 1
 FW, FH = 1920.0, 1080.0
 FONTS_JSON = "~/.config/design2fusion/fonts.json"
+
+
+def _today():
+    import datetime
+    return datetime.date.today().isoformat()
 
 _WEIGHT = {"thin": 100, "extralight": 200, "ultralight": 200, "light": 300,
            "regular": 400, "normal": 400, "book": 400, "medium": 500,
@@ -417,36 +422,15 @@ def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
 
 
 def save_pair(res, path=None):
-    """Guarda/actualiza la familia en fonts.json (sin tocar las demás)."""
-    p = os.path.expanduser(path or FONTS_JSON)
-    data = {}
-    if os.path.exists(p):
-        try:
-            with open(p, encoding="utf-8") as f:
-                data = json.load(f)
-        except ValueError:
-            data = {}
-    fam = res["family"]
-    old = data.get(fam) if isinstance(data.get(fam), dict) else {}
-    entry = dict(old)
-    entry["size_scale"] = res["size_scale"]
-    entry.setdefault("tracking", [[40, 1.0], [105, 1.0]])
-    entry.update({"source": "pair", "figcraft_px": res["figcraft_px"],
-                  "fusion_size": res["fusion_size"],
-                  "frame_height": res["frame_height"]})
-    if res.get("style"):
-        entry["style"] = res["style"]
-    data[fam] = entry
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
-    try:
-        from . import comp
-        comp._FONTS_CACHE.clear()
-    except Exception:
-        pass
-    return p
+    """Guarda/actualiza familia+estilo en fonts.json (sin tocar las demás)."""
+    entry = {"size_scale": res["size_scale"],
+             "tracking": [[res["figcraft_px"], res.get("spacing") or 1.0]],
+             "source": "pair",
+             "figcraft_px": res["figcraft_px"],
+             "fusion_size": res["fusion_size"],
+             "frame_height": res["frame_height"],
+             "calibrated_at": _today()}
+    return fontdb.save(res["family"], res.get("style"), entry, path=path)
 
 
 def print_pair_report(res, saved=None):
@@ -464,18 +448,8 @@ def print_pair_report(res, saved=None):
 
 
 def uncalibrated(family, style=None):
-    """True si la familia (o familia+estilo) todavía no está en la base."""
-    try:
-        with open(os.path.expanduser(FONTS_JSON), encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return True
-    e = data.get(family)
-    if not isinstance(e, dict) or "size_scale" not in e:
-        return True
-    if style and e.get("style") and e["style"].lower() != style.lower():
-        return True
-    return False
+    """True si familia/estilo no está calibrada (usuario ni predefinida)."""
+    return not fontdb.is_calibrated(family, style)
 
 
 def missing_fonts(manifest):

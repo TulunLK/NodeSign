@@ -16,3 +16,6 @@ design2fusion = "d2f.cli:main"
 
 [tool.setuptools]
 packages = ["d2f"]
+
+[tool.setuptools.package-data]
+d2f = ["data/*.json"]

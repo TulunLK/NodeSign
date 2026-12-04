@@ -14,6 +14,8 @@ import re
 import shutil
 import subprocess
 
+from . import fontdb
+
 GRID_COLS = 5
 GRID_DX = 150
 GRID_DY = 110
@@ -69,20 +71,9 @@ def text_size_scale():
     return _TEXT_SCALE_CACHE["scale"]
 
 
-def font_calib(family=None):
-    """Factores calibrados de una familia, o {} si no hay entrada."""
-    if not family:
-        return {}
-    if "all" not in _FONTS_CACHE:
-        path = os.path.expanduser(os.environ.get("D2F_FONTS_JSON", FONTS_CALIB))
-        data = {}
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            pass
-        _FONTS_CACHE["all"] = data if isinstance(data, dict) else {}
-    return _FONTS_CACHE["all"].get(family) or {}
+def font_calib(family=None, style=None):
+    """Factores calibrados de familia/estilo (usuario > predefinido > {})."""
+    return fontdb.lookup(family, style) if family else {}
 
 
 def _center_xy(cx, cy):
@@ -167,14 +158,14 @@ def full_frame_exr(png, rect, fw, fh, exr):
             os.remove(tmp)
 
 
-def text_tracking(px, family=None):
+def text_tracking(px, family=None, style=None):
     """CharacterSpacing de TextPlus para un font-size en px.
 
-    Si la familia tiene calibración propia (fonts.json) se interpola entre sus
+    Si la familia/estilo tiene calibración propia se interpola entre sus
     puntos; si no, se usa la curva general de Montserrat.
     """
     px = float(px or 17)
-    pts = font_calib(family).get("tracking")
+    pts = font_calib(family, style).get("tracking")
     if pts:
         pts = sorted((float(a), float(b)) for a, b in pts)
         if len(pts) == 1:
@@ -192,20 +183,22 @@ def text_tracking(px, family=None):
     return round(min(max(t, lo), hi), 4)
 
 
-def _text_size(px, fw, fh, family=None):
+def _text_size(px, fw, fh, family=None, style=None):
     """Size de TextPlus a partir del font-size en px del diseño.
 
     Fusion lo mide como fracción del alto del frame, con un rendimiento real
     ~1,21x mayor (ver TEXT_SIZE_SCALE). Dividir por el ancho dejaba el texto al
     0,5625; dividir sólo por el alto lo dejaba ~1,21x grande.
     """
-    scale = font_calib(family).get("size_scale") or text_size_scale()
+    scale = (font_calib(family, style).get("size_scale")
+             or text_size_scale())
     return round(float(px or 17) / ((fh or 1920.0) * scale), 6)
 
 
 def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     t = lay["text"]
-    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"))
+    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"),
+                      t.get("font_style"))
     r, g, b = _hex_of(t.get("color"))
     cx, cy = lay["center_x"], lay["center_y"]
     cx, cy = (fw / 2.0, fh / 2.0) if CENTER_POSITIONS else (cx, cy)
@@ -242,7 +235,8 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
              font=lua_q(t.get("font_family") or ""),
              style=lua_q(t.get("font_style") or ""),
              size=size, track=text_tracking(t.get("font_size_px"),
-                                            t.get("font_family")),
+                                            t.get("font_family"),
+                                            t.get("font_style")),
              r=r, g=g, b=b,
              cx=round(cx / fw, 6), cy=round(1.0 - cy / fh, 6),
              ang=lay.get("rotation_deg") or 0,
@@ -865,7 +859,8 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = group[ts[0]:ts[1]]
 
     t = lay["text"]
-    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"))
+    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"),
+                      t.get("font_style"))
     r, g, b = _hex_of(t.get("color"))
     cx = round(lay["center_x"] / fw, 6)
     cy = round(1.0 - lay["center_y"] / fh, 6)
@@ -881,7 +876,8 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = _upsert_input(tool, "Size", "Value = %s" % size)
     tool = _upsert_input(tool, "CharacterSpacing",
                          "Value = %s" % text_tracking(
-                             t.get("font_size_px"), t.get("font_family")))
+                             t.get("font_size_px"), t.get("font_family"),
+                             t.get("font_style")))
     tool = _upsert_input(tool, "Center", "Value = { %s, %s }" % (cx, cy))
     for k, v in (("Red1", r), ("Green1", g), ("Blue1", b), ("Alpha1", 1)):
         tool = _upsert_input(tool, k, "Value = %s" % v)

@@ -91,6 +91,8 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
         "comp": comp,
         "kit": kit,
         "warnings": [],
+        "src": src,
+        "uncalibrated_fonts": _uncalibrated(manifest),
     }
 
 
@@ -136,7 +138,32 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
             "comp": comp,
             "kit": kit,
             "warnings": warnings,
+            "src": src,
+            "uncalibrated_fonts": _uncalibrated(manifest),
         }
+
+
+def _uncalibrated(manifest):
+    try:
+        from .calib import missing_fonts
+        return missing_fonts(manifest)
+    except Exception:
+        return []
+
+
+def _print_uncalibrated(res):
+    fonts = res.get("uncalibrated_fonts") or []
+    if not fonts:
+        return
+    names = ", ".join("%s %s" % (f["family"], f.get("style") or "")
+                      for f in fonts)
+    print("aviso   : fuentes sin calibrar: %s" % names.strip())
+    print("          calibralas una vez (diseño + un .comp de Fusion con la"
+          " misma fuente):")
+    for f in fonts:
+        print('          design2fusion --calibrate-pair "%s" --fusion-comp '
+              'Fusion.comp --layer "%s"' % (res.get("src") or "DISENO",
+                                            f.get("layer") or ""))
 
 
 def _print(res):
@@ -148,6 +175,7 @@ def _print(res):
     print("manifest: %s" % res["manifest"])
     print("comp    : %s" % (res["comp"] or "no generado"))
     print("kit     : %d .setting en %s" % (len(res["kit"]), os.path.join(res["outdir"], "kit")))
+    _print_uncalibrated(res)
     for w in res["warnings"]:
         print("aviso   : %s" % w)
 

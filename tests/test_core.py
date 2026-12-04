@@ -15,6 +15,7 @@ os.environ.setdefault("D2F_FONTS_JSON", os.path.join(
 
 from d2f.comp import (_hex_of, generate_comp, lua_q, node_name,  # noqa: E402
                       text_tracking)
+from d2f import fontdb  # noqa: E402
 from d2f.model import slug  # noqa: E402
 import d2f.calib as CAL  # noqa: E402
 from d2f.settings import KIT, write_kit  # noqa: E402
@@ -884,28 +885,91 @@ class PairTest(unittest.TestCase):
         self.assertEqual(saved, path)
         with open(path) as f:
             data = json.load(f)
-        self.assertIn("Montserrat", data)
-        self.assertAlmostEqual(data["Inter"]["size_scale"], 1.1702)
-        self.assertEqual(data["Inter"]["source"], "pair")
+        self.assertEqual(data["version"], 2)
+        self.assertIn("Montserrat", data["fonts"])      # migrada, no pisada
+        ent = data["fonts"]["Inter"]["Regular"]
+        self.assertAlmostEqual(ent["size_scale"], 1.1702)
+        self.assertEqual(ent["source"], "pair")
+        self.assertIn("calibrated_at", ent)
+        self.assertNotIn("style", ent)                   # el estilo es la clave
 
     def test_fuentes_faltantes(self):
         path = os.path.join(self.d, "fonts.json")
         with open(path, "w") as f:
-            f.write('{"Montserrat": {"size_scale": 1.16}}')
-        old = CAL.FONTS_JSON
-        CAL.FONTS_JSON = path
-        self.addCleanup(setattr, CAL, "FONTS_JSON", old)
+            f.write('{"Montserrat": {"style": "Black", "size_scale": 1.16}}')
+        old = os.environ.get("D2F_FONTS_JSON")
+        os.environ["D2F_FONTS_JSON"] = path
+        self.addCleanup(lambda: os.environ.__setitem__("D2F_FONTS_JSON", old)
+                        if old is not None
+                        else os.environ.pop("D2F_FONTS_JSON", None))
         manifest = {"layers": [
             {"name": "A", "text": {"font_family": "Montserrat",
                                    "font_style": "Black", "font_size_px": 40}},
-            {"name": "B", "text": {"font_family": "Inter",
+            {"name": "B", "text": {"font_family": "Roboto",
                                    "font_style": "Regular", "font_size_px": 100}},
-            {"name": "C", "text": {"font_family": "Inter",
+            {"name": "C", "text": {"font_family": "Roboto",
                                    "font_style": "Regular", "font_size_px": 20}},
+            {"name": "D", "text": {"font_family": "Inter",
+                                   "font_style": "Regular", "font_size_px": 16}},
         ]}
         got = CAL.missing_fonts(manifest)
-        self.assertEqual([g["family"] for g in got], ["Inter"])
+        # Montserrat Black calibrada, Inter Regular viene en la base medida,
+        # Roboto no está: aparece una vez y con la primera capa.
+        self.assertEqual([g["family"] for g in got], ["Roboto"])
         self.assertEqual(got[0]["layer"], "B")
+
+
+class FontDbTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="d2f-db-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.path = os.path.join(self.d, "fonts.json")
+        self.old = os.environ.get("D2F_FONTS_JSON")
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        if self.old is None:
+            os.environ.pop("D2F_FONTS_JSON", None)
+        else:
+            os.environ["D2F_FONTS_JSON"] = self.old
+
+    def _use(self, data):
+        with open(self.path, "w") as f:
+            json.dump(data, f)
+        os.environ["D2F_FONTS_JSON"] = self.path
+        fontdb.invalidate()
+
+    def test_migra_v1_en_memoria(self):
+        self._use({"Libre": {"size_scale": 1.3, "tracking": [[10, 1.05]],
+                             "style": "Bold"}})
+        self.assertEqual(fontdb.lookup("Libre", "Bold")["size_scale"], 1.3)
+        self.assertEqual(fontdb.lookup("Libre", "Regular"), {})
+
+    def test_v1_sin_estilo_vale_para_la_familia(self):
+        self._use({"Libre": {"size_scale": 1.3}})
+        self.assertEqual(fontdb.lookup("Libre", "Bold")["size_scale"], 1.3)
+
+    def test_usuario_gana_a_predefinido(self):
+        self._use({"fonts": {"Inter": {"Regular": {"size_scale": 1.5}}}})
+        ent = fontdb.lookup("Inter", "Regular")
+        self.assertEqual(ent["size_scale"], 1.5)
+        self.assertEqual(ent["origin"], "user")
+
+    def test_predefinido_solo_mismo_estilo(self):
+        self._use({})
+        self.assertAlmostEqual(fontdb.lookup("Inter", "Regular")["size_scale"], 1.17)
+        self.assertEqual(fontdb.lookup("Inter", "Bold"), {})
+        self.assertFalse(fontdb.is_calibrated("Inter", "Bold"))
+        self.assertTrue(fontdb.is_calibrated("Inter", "Regular"))
+
+    def test_save_escribe_v2_y_no_borra(self):
+        self._use({"fonts": {"Otra": {"Regular": {"size_scale": 1.1}}}})
+        fontdb.save("Libre", "Black", {"size_scale": 1.4}, path=self.path)
+        with open(self.path) as f:
+            data = json.load(f)
+        self.assertEqual(data["version"], 2)
+        self.assertIn("Otra", data["fonts"])
+        self.assertEqual(data["fonts"]["Libre"]["Black"]["size_scale"], 1.4)
 
 
 class UtilTest(unittest.TestCase):
