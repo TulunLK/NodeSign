@@ -19,7 +19,7 @@ from .comp import lua_q, tool_block
 SAMPLE = "AMANDA CARTER Agjy"
 SIZES = (40.0, 105.0)
 SPACINGS = (1.0, 1.1)
-MAX_FONTS = 2
+MAX_FONTS = 1
 FW, FH = 1920.0, 1080.0
 FONTS_JSON = "~/.config/design2fusion/fonts.json"
 
@@ -62,7 +62,7 @@ def pango_ink(family, style, text, px):
 def _rows(specs):
     rows = []
     for i, (fam, sty) in enumerate(specs):
-        top = 0.06 + i * 0.47
+        top = 0.10 + i * 0.50
         k = 0
         for px in SIZES:
             for cs in SPACINGS:
@@ -70,7 +70,7 @@ def _rows(specs):
                     "name": "%s_%d_%s" % (fam.replace(" ", ""), int(px),
                                           str(cs).replace(".", "")),
                     "family": fam, "style": sty or "Regular", "px": px,
-                    "cs": cs, "y": round(top + 0.02 + k * 0.105, 4),
+                    "cs": cs, "y": round(top + k * 0.16, 4),
                     "size": round(px / FH, 6),   # crudo, sin factor 1,21
                 })
                 k += 1
@@ -127,7 +127,7 @@ def _bbox(px, W, H, y_norm, size_px, thr=24):
     cy = (1.0 - y_norm) * H
     # banda ajustada: las filas están a 113 px y una banda ancha se comería
     # la tinta de la fila vecina
-    half = min(max(size_px * 0.55, 26.0), 46.0)
+    half = min(max(size_px * 0.62, 30.0), 60.0)
     y0, y1 = max(0, int(cy - half)), min(H, int(cy + half) + 1)
     x0, x1, ty0, ty1 = W, -1, H, -1
     for y in range(y0, y1):

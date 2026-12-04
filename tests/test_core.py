@@ -10,6 +10,9 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+os.environ.setdefault("D2F_FONTS_JSON", os.path.join(
+    tempfile.gettempdir(), "d2f-sin-calibracion.json"))
+
 from d2f.comp import (_hex_of, generate_comp, lua_q, node_name,  # noqa: E402
                       text_tracking)
 from d2f.model import slug  # noqa: E402
@@ -859,16 +862,16 @@ class CalibTest(unittest.TestCase):
         d = tempfile.mkdtemp(prefix="d2f-calib-")
         self.addCleanup(shutil.rmtree, d, True)
         pairs = write_calibration([("Montserrat", "Black"), ("Inter", "Regular")], d)
-        self.assertEqual(len(pairs), 1)
+        self.assertEqual(len(pairs), 2)  # una fuente por comp
         comp, meta_path = pairs[0]
         with open(comp) as f:
             text = f.read()
         self.assertTrue(balanced(text))
-        self.assertEqual(text.count("= TextPlus"), 8)
+        self.assertEqual(text.count("= TextPlus"), 4)
         self.assertIn("CharacterSpacing = Input { Value = 1.1 }", text)
         with open(meta_path) as f:
             meta = json.load(f)
-        self.assertEqual(len(meta["rows"]), 8)
+        self.assertEqual(len(meta["rows"]), 4)
         row = meta["rows"][0]
         self.assertAlmostEqual(row["size"], row["px"] / 1080.0, 6)
         self.assertIn(row["cs"], (1.0, 1.1))
