@@ -704,51 +704,88 @@ class MainWindow(Adw.ApplicationWindow):
         return box
 
     def manual_dialog(self, it=None, status=None):
-        """Ajuste manual de factor y tracking, con fuente elegible."""
+        """Calibración manual de una o varias fuentes en una sola pasada."""
         it = it or {}
-        fam0 = it.get("family") or ""
-        style0 = it.get("style") or "Regular"
-        cur = fontdb.lookup(fam0, style0) if fam0 else {}
-        pts = cur.get("tracking") or []
         win = Gtk.Window(title="Calibración manual", modal=True,
                          transient_for=self)
-        win.set_default_size(460, 330)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        win.set_default_size(560, 520)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         for edge in ("top", "bottom", "start", "end"):
-            getattr(box, "set_margin_" + edge)(18)
+            getattr(box, "set_margin_" + edge)(16)
 
         hint = Gtk.Label(
-            label="Ajustá el factor hasta que el texto mida lo mismo que en "
-                  "el diseño (más factor = texto más chico en Fusion).")
+            label="factor = px del diseño / (alto del frame × Size de Fusion). "
+                  "Más factor = texto más chico en Fusion.")
         hint.set_wrap(True)
         hint.set_halign(Gtk.Align.START)
         hint.add_css_class("dim-label")
         box.append(hint)
 
-        grid = Gtk.Grid(column_spacing=12, row_spacing=8)
-        l0 = Gtk.Label(label="Fuente (familia)")
-        l0.set_halign(Gtk.Align.START)
-        fam_entry = Gtk.Entry()
-        fam_entry.set_placeholder_text("p. ej. Open Sans")
-        fam_entry.set_text(fam0)
-        l1 = Gtk.Label(label="Estilo")
-        l1.set_halign(Gtk.Align.START)
-        style_entry = Gtk.Entry()
-        style_entry.set_placeholder_text("Regular, Bold, Black…")
-        style_entry.set_text(style0)
-        l2 = Gtk.Label(label="Factor de tamaño")
-        l2.set_halign(Gtk.Align.START)
-        sp = Gtk.SpinButton.new_with_range(0.5, 3.0, 0.01)
-        sp.set_digits(3)
-        sp.set_value(float(cur.get("size_scale") or 1.16))
-        l3 = Gtk.Label(label="Tracking (espaciado)")
-        l3.set_halign(Gtk.Align.START)
-        tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
-        tr.set_digits(3)
-        tr.set_value(float(pts[0][1]) if pts else 1.0)
-        for i, w in enumerate((l0, fam_entry, l1, style_entry, l2, sp, l3, tr)):
-            grid.attach(w, i % 2, i // 2, 1, 1)
-        box.append(grid)
+        head = Gtk.Grid(column_spacing=8, row_spacing=6)
+        titles = ("Fuente", "Estilo", "Factor", "Tracking", "")
+        for c, t in enumerate(titles):
+            lab = Gtk.Label(label=t)
+            lab.add_css_class("opt-label")
+            lab.set_halign(Gtk.Align.START)
+            head.attach(lab, c, 0, 1, 1)
+        box.append(head)
+
+        rows = []
+
+        def add_row(prefill=None):
+            prefill = prefill or {}
+            fam0 = prefill.get("family") or ""
+            style0 = prefill.get("style") or "Regular"
+            cur = fontdb.lookup(fam0, style0) if fam0 else {}
+            pts = cur.get("tracking") or []
+            g = Gtk.Grid(column_spacing=8, row_spacing=6)
+            g.set_hexpand(True)
+            fam = Gtk.Entry()
+            fam.set_placeholder_text("p. ej. Open Sans")
+            fam.set_text(fam0)
+            fam.set_hexpand(True)
+            fam.set_width_chars(16)
+            sty = Gtk.Entry()
+            sty.set_width_chars(9)
+            sty.set_text(style0)
+            sp = Gtk.SpinButton.new_with_range(0.5, 3.0, 0.01)
+            sp.set_digits(3)
+            sp.set_value(float(cur.get("size_scale") or 1.16))
+            tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
+            tr.set_digits(3)
+            tr.set_value(float(pts[0][1]) if pts else 1.0)
+            delb = Gtk.Button(label="×")
+            delb.set_tooltip_text("Quitar esta fuente")
+            g.attach(fam, 0, 0, 1, 1)
+            g.attach(sty, 1, 0, 1, 1)
+            g.attach(sp, 2, 0, 1, 1)
+            g.attach(tr, 3, 0, 1, 1)
+            g.attach(delb, 4, 0, 1, 1)
+            item = {"grid": g, "fam": fam, "sty": sty, "sp": sp, "tr": tr}
+            rows.append(item)
+            holder.append(g)
+
+            def remove(_b):
+                if item in rows:
+                    rows.remove(item)
+                holder.remove(g)
+
+            delb.connect("clicked", remove)
+
+        holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(holder)
+        scroll.set_vexpand(True)
+        scroll.set_min_content_height(180)
+        box.append(scroll)
+
+        add_row(it if it.get("family") else None)
+
+        add_btn = Gtk.Button(label="+ Agregar otra fuente")
+        add_btn.set_halign(Gtk.Align.START)
+        add_btn.connect("clicked", lambda _b: add_row())
+        box.append(add_btn)
 
         st = Gtk.Label(label="")
         st.set_halign(Gtk.Align.START)
@@ -759,7 +796,7 @@ class MainWindow(Adw.ApplicationWindow):
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         actions.set_halign(Gtk.Align.END)
         cancel = Gtk.Button(label="Cancelar")
-        ok = Gtk.Button(label="Guardar")
+        ok = Gtk.Button(label="Guardar todo")
         ok.add_css_class("suggested-action")
         actions.append(cancel)
         actions.append(ok)
@@ -770,28 +807,36 @@ class MainWindow(Adw.ApplicationWindow):
             win.destroy()
 
         def save(_b):
-            fam = fam_entry.get_text().strip()
-            style = style_entry.get_text().strip() or "Regular"
-            if not fam:
-                st.set_text("Escribí la familia de la fuente")
+            done, errs = [], []
+            for item in list(rows):
+                fam = item["fam"].get_text().strip()
+                if not fam:
+                    continue
+                style = item["sty"].get_text().strip() or "Regular"
+                try:
+                    save_manual(fam, style, item["sp"].get_value(),
+                                item["tr"].get_value(),
+                                px=(it.get("px") or 100))
+                    done.append("%s %s · %.3f" % (
+                        fam, style, item["sp"].get_value()))
+                except Exception as e:  # noqa: BLE001
+                    errs.append("%s %s: %s" % (fam, style, e))
+            if not done and not errs:
+                st.set_text("Completá al menos una familia")
                 return
-            try:
-                path = save_manual(fam, style, sp.get_value(),
-                                   tr.get_value(), px=it.get("px") or 100)
-            except Exception as e:  # noqa: BLE001
-                st.set_text("Error: %s" % e)
-                return
-            msg = "Guardado: %s %s · factor %.3f" % (
-                fam, style, sp.get_value())
-            if status is not None:
-                status.set_text(msg + " → %s" % path)
+            msg = ("Guardadas: " + "; ".join(done)) if done else ""
+            if errs:
+                msg += ("  |  Errores: " + "; ".join(errs))
             st.set_text(msg)
+            if status is not None and done:
+                status.set_text("Calibrado a mano: " + ", ".join(done))
+            if errs:
+                return
             GLib.timeout_add(900, close)
             GLib.timeout_add(1200, self.on_convert_clicked, None)
 
         cancel.connect("clicked", close)
         ok.connect("clicked", save)
-        fam_entry.connect("activate", lambda _e: save(None))
         win.present()
 
     @staticmethod
