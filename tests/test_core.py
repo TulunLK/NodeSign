@@ -1009,6 +1009,93 @@ class FontDbTest(unittest.TestCase):
         self.assertEqual(data["fonts"]["Libre"]["Black"]["size_scale"], 1.4)
 
 
+class PairImagesTest(unittest.TestCase):
+    """Tracking desde los dos PNG (tinta de referencia vs tinta de Fusion)."""
+
+    def _png(self, path, w, h, dark=True):
+        from PIL import Image, ImageDraw
+        bg = 0 if dark else 255
+        fg = 255 if dark else 0
+        im = Image.new("L", (w + 100, h + 100), bg)
+        ImageDraw.Draw(im).rectangle([50, 50, 50 + w - 1, 50 + h - 1], fill=fg)
+        im.save(path)
+
+    def test_ink_bbox_fondos(self):
+        import d2f.calib as C
+        with tempfile.TemporaryDirectory() as d:
+            for dark, w, h in ((True, 120, 40), (False, 90, 30)):
+                p = os.path.join(d, "x.png")
+                self._png(p, w, h, dark)
+                self.assertEqual(C.ink_bbox(p), (w, h))
+
+    def test_pair_tracking_medido(self):
+        import d2f.calib as C
+        # render real de Montserrat Black: referencia 978x78, Fusion 1097x86
+        self.assertAlmostEqual(
+            C.pair_tracking((978, 78), (1097, 86), 0.985), 0.9769, places=3)
+        # si ya coincide, el spacing no cambia
+        self.assertEqual(C.pair_tracking((500, 60), (500, 60), 1.0), 1.0)
+        # al revés: Fusion más chico -> hay que agrandar
+        self.assertGreater(C.pair_tracking((500, 60), (400, 60), 1.0), 1.0)
+
+    def test_calibrate_pair_con_pngs(self):
+        from unittest import mock
+        import d2f.calib as C
+        with tempfile.TemporaryDirectory() as d:
+            ref = os.path.join(d, "ref.png")
+            fus = os.path.join(d, "fus.png")
+            self._png(ref, 978, 78, dark=False)
+            self._png(fus, 1097, 86, dark=True)
+            manifest = {
+                "frame": {"width": 1920.0, "height": 1080.0},
+                "layers": [{
+                    "name": "AMANDA", "center_x": 960.0, "center_y": 540.0,
+                    "rotation_deg": 0,
+                    "text": {"content": "AMANDA CARTER",
+                             "font_family": "Montserrat",
+                             "font_style": "Black",
+                             "font_size_px": 105.0, "color": "#FFF"} }],
+            }
+            comp = os.path.join(d, "x.comp")
+            with open(comp, "w") as f:
+                f.write(PresetTest.MACRO.replace(
+                    'StyledText = Input { Value = "Scale In", }',
+                    'StyledText = Input { Value = "AMANDA CARTER", },'
+                    '\n\t\t\t\t\tSize = Input { Value = 0.092929, },'
+                    '\n\t\t\t\t\tCharacterSpacing = Input { Value = 0.985, }')
+                    .replace("ScaleIn = GroupOperator", "X = TextPlus"))
+            # el comp falso es un GroupOperator: lo medimos con un TextPlus real
+            with open(comp, "w") as f:
+                f.write('{\n\tTools = ordered() {\n\t\tT = TextPlus {\n'
+                        '\t\t\tInputs = {\n'
+                        '\t\t\t\tFont = Input { Value = "Montserrat" },\n'
+                        '\t\t\t\tStyle = Input { Value = "Black" },\n'
+                        '\t\t\t\tSize = Input { Value = 0.092929 },\n'
+                        '\t\t\t\tCharacterSpacing = Input { Value = 0.985 },\n'
+                        '\t\t\t\tStyledText = Input { Value = "AMANDA CARTER" },\n'
+                        '\t\t\t},\n\t\t}\n\t}\n}\n')
+            import d2f.convert as CV
+            import d2f.model as MD
+            import d2f.mcp as MC
+            with mock.patch.object(CV, "normalize",
+                                   lambda src, tmp: (comp, "F")), \
+                 mock.patch.object(CV, "info", lambda p: {"pages": []}), \
+                 mock.patch.object(CV, "pick_frame",
+                                   lambda meta: {"id": "1", "name": "F",
+                                                 "width": 1920.0,
+                                                 "height": 1080.0}), \
+                 mock.patch.object(MD, "build_manifest",
+                                   lambda m, p, fr, tmp, scale=1.0:
+                                   (manifest, [])), \
+                 mock.patch.object(MC, "MCP"):
+                res = C.calibrate_pair("x.figcraft", comp,
+                                       figcraft_png=ref, fusion_png=fus,
+                                       log=lambda *a: None)
+            self.assertEqual(res["size_scale"], 1.1535)
+            self.assertAlmostEqual(res["tracking"], 0.9769, places=3)
+            self.assertEqual(res["measured"]["fusion_size_in_comp"], 0.092929)
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')

@@ -270,7 +270,23 @@ design2fusion --calibrate-pair mi-diseno.figcraft \
 
 Lee el `font_size_px` de la capa del diseño y el `Size` del `TextPlus` del comp,
 y guarda `size_scale = px / (alto_del_frame × Size)` en
-`~/.config/design2fusion/fonts.json`. Si el comp tiene varios `TextPlus`, filtra
+`~/.config/design2fusion/fonts.json`.
+
+Si además le pasás **un PNG de cada lado** (el diseño y el render del comp, mismo
+tamaño), mide la tinta de los dos y corrige lo que el ojo no ve:
+
+```bash
+design2fusion --calibrate-pair mi-diseno.figcraft \
+    --fusion-comp /ruta/mi_texto.comp \
+    --figcraft-png referencia.png --fusion-png render-fusion.png
+```
+
+- El **alto** de la referencia corrige el `Size` elegido a mano (si el comp quedó
+  10 % grande, el factor sale de esa diferencia, no del valor cargado).
+- El **ancho** restante da el `CharacterSpacing` necesario: FigCraft compone unas
+  décimas por ciento más angosto que FreeType al mismo em, y eso no lo arregla el
+  tamaño. Medido en Montserrat Black: `Size` 0,0843 y `cs` 0,9768 para 105 px.
+  La entrada se guarda con `source: "pair-images"`. Si el comp tiene varios `TextPlus`, filtra
 por la familia de la capa (y por el texto); con `--fusion-tool` o `--layer` se
 elige a mano.
 

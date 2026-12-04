@@ -335,6 +335,42 @@ def read_fusion_texts(comp_path):
     return out
 
 
+# Sensibilidad medida en Fusion: el ancho crece ~2,09 por unidad de
+# CharacterSpacing (de 1,0 a 1,1 el texto se ensancha ~20,9 %).
+TRACKING_SLOPE = 2.09
+
+
+def ink_bbox(path):
+    """(ancho, alto) de la tinta de un PNG, con fondo claro u oscuro."""
+    from PIL import Image
+    import numpy as np
+    a = np.array(Image.open(path).convert("L"))
+    if a.size == 0:
+        raise ValueError("imagen vacía: %s" % path)
+    dark_bg = float(a[0, 0]) < 128
+    mask = a > 40 if dark_bg else a < 215
+    ys, xs = np.where(mask)
+    if len(xs) == 0:
+        raise ValueError("la imagen no tiene texto visible: %s" % path)
+    return int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+
+
+def pair_tracking(ref_wh, fus_wh, spacing=1.0):
+    """CharacterSpacing que iguala el ANCHO al diseño, corrigiendo el alto.
+
+    `ref_wh`/`fus_wh` son (ancho, alto) de tinta de la referencia y del
+    render de Fusion. El alto marca cuánto hay que achicar/agrandar el
+    comp; el ancho restante es espaciado.
+    """
+    (w_ref, h_ref), (w_fus, h_fus) = ref_wh, fus_wh
+    if min(w_ref, h_ref, w_fus, h_fus) <= 0:
+        raise ValueError("medidas de tinta inválidas")
+    w_corr = float(w_fus) * float(h_ref) / float(h_fus)
+    ratio = float(w_ref) / w_corr
+    cs = float(spacing) + (ratio - 1.0) / TRACKING_SLOPE
+    return round(min(max(cs, 0.85), 1.15), 4)
+
+
 def pair_scale(figcraft_px, fusion_size, frame_height=1080.0):
     """Factor para que `Size` de TextPlus rinda el font-size del diseño."""
     if not fusion_size:
@@ -366,7 +402,8 @@ def _pick_fusion(texts, family, content, tool=None):
 
 
 def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
-                   fusion_tool=None, log=print):
+                   fusion_tool=None, figcraft_png=None, fusion_png=None,
+                   log=print):
     """Lee el font-size del diseño y el Size del comp y guarda el factor."""
     import tempfile
     from .convert import info, normalize, pick_frame
@@ -409,14 +446,30 @@ def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
             % (t["font_style"], fused["style"]))
     fh = float(frame_h or manifest["frame"]["height"] or 1080.0)
     px = float(t.get("font_size_px") or 17.0)
-    scale = pair_scale(px, fused["size"], fh)
+    size = float(fused["size"])
+    tracking = float(fused["spacing"] or 1.0)
+    measured = None
+    if figcraft_png or fusion_png:
+        if not (figcraft_png and fusion_png):
+            raise ValueError("pasá los dos PNG (diseño y render de Fusion)")
+        ref_wh = ink_bbox(figcraft_png)
+        fus_wh = ink_bbox(fusion_png)
+        # el alto de la referencia corrige el Size elegido a ojo
+        size = size * ref_wh[1] / float(fus_wh[1])
+        tracking = pair_tracking(ref_wh, fus_wh, fused["spacing"] or 1.0)
+        measured = {"ref_ink": ref_wh, "fusion_ink": fus_wh,
+                    "fusion_size_in_comp": fused["size"]}
+        log("medido: referencia %dx%d, Fusion %dx%d -> Size %.6f, cs %.4f"
+            % (ref_wh[0], ref_wh[1], fus_wh[0], fus_wh[1], size, tracking))
+    scale = pair_scale(px, size, fh)
     res = {
         "family": fam, "style": t.get("font_style") or fused["style"],
         "layer": lay.get("name"), "text": t.get("content"),
-        "figcraft_px": px, "fusion_size": fused["size"],
+        "figcraft_px": px, "fusion_size": round(size, 6),
         "fusion_tool": fused["tool"], "frame_height": fh,
         "size_scale": round(scale, 4),
-        "spacing": fused["spacing"],
+        "spacing": fused["spacing"], "tracking": tracking,
+        "measured": measured,
     }
     return res
 
@@ -424,8 +477,9 @@ def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
 def save_pair(res, path=None):
     """Guarda/actualiza familia+estilo en fonts.json (sin tocar las demás)."""
     entry = {"size_scale": res["size_scale"],
-             "tracking": [[res["figcraft_px"], res.get("spacing") or 1.0]],
-             "source": "pair",
+             "tracking": [[res["figcraft_px"],
+                           res.get("tracking") or res.get("spacing") or 1.0]],
+             "source": "pair-images" if res.get("measured") else "pair",
              "figcraft_px": res["figcraft_px"],
              "fusion_size": res["fusion_size"],
              "frame_height": res["frame_height"],
@@ -443,6 +497,13 @@ def print_pair_report(res, saved=None):
     print("factor    : %.4f  ->  Size = px / (%d x %.4f)"
           % (res["size_scale"], int(res["frame_height"]),
              res["size_scale"]))
+    if res.get("tracking"):
+        print("tracking  : %.4f  (CharacterSpacing)" % res["tracking"])
+    if res.get("measured"):
+        m = res["measured"]
+        print("medido    : diseño %dx%d, Fusion %dx%d (Size en comp %.6f)"
+              % (m["ref_ink"][0], m["ref_ink"][1], m["fusion_ink"][0],
+                 m["fusion_ink"][1], m["fusion_size_in_comp"]))
     if saved:
         print("guardado  : %s" % saved)
 

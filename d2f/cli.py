@@ -321,6 +321,12 @@ def main(argv=None):
                          ".comp de Fusion donde el texto se ve igual")
     ap.add_argument("--fusion-comp", metavar="COMP",
                     help="comp de Fusion del texto de referencia (con --calibrate-pair)")
+    ap.add_argument("--figcraft-png", metavar="PNG",
+                    help="render de referencia del diseño (con los PNG se "
+                         "mide también el tracking)")
+    ap.add_argument("--fusion-png", metavar="PNG",
+                    help="render del comp de Fusion (mismo tamaño que la "
+                         "referencia)")
     ap.add_argument("--fusion-tool", metavar="NODO",
                     help="TextPlus concreto del comp (si hay varios)")
     ap.add_argument("--layer", metavar="CAPA",
@@ -387,7 +393,9 @@ def main(argv=None):
             res = calibrate_pair(a.calibrate_pair, a.fusion_comp,
                                  layer=a.layer or a.frame,
                                  frame_h=a.frame_height,
-                                 fusion_tool=a.fusion_tool)
+                                 fusion_tool=a.fusion_tool,
+                                 figcraft_png=a.figcraft_png,
+                                 fusion_png=a.fusion_png)
             saved = save_pair(res)
         except (RuntimeError, ValueError) as e:
             print("error: %s" % e, file=sys.stderr)
