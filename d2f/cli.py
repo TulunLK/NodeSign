@@ -327,6 +327,12 @@ def main(argv=None):
                     help="capa de texto del diseño a usar (si hay varias)")
     ap.add_argument("--frame-height", type=float, metavar="PX",
                     help="alto del comp de Fusion (por defecto, el del diseño)")
+    ap.add_argument("--set-font", metavar="FAMILIA[:ESTILO]",
+                    help="guarda a mano el factor de una fuente (con --size-scale)")
+    ap.add_argument("--size-scale", type=float, metavar="X",
+                    help="factor de tamaño para --set-font (más factor = más chico)")
+    ap.add_argument("--font-tracking", type=float, metavar="X", default=1.0,
+                    help="CharacterSpacing para --set-font (1.0 = sin tocar)")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -357,6 +363,21 @@ def main(argv=None):
             print("medidas : %s" % mpath)
         print("\nAbrí el comp en Resolve, renderizá un frame PNG 1920x1080 y "
               "corré:\n  design2fusion --measure-calibration <frame.png>")
+        return 0
+    if a.set_font:
+        from .calib import save_manual
+        if not a.size_scale:
+            ap.error("--set-font necesita --size-scale")
+        fam, _, style = a.set_font.partition(":")
+        try:
+            path = save_manual(fam.strip(), style.strip(), a.size_scale,
+                               a.font_tracking)
+        except (RuntimeError, ValueError) as e:
+            print("error: %s" % e, file=sys.stderr)
+            return 1
+        print("fuente : %s %s" % (fam.strip(), style.strip() or "(familia)"))
+        print("factor : %.4f" % a.size_scale)
+        print("archivo: %s" % path)
         return 0
     if a.calibrate_pair:
         from .calib import calibrate_pair, print_pair_report, save_pair

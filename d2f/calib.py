@@ -447,22 +447,35 @@ def print_pair_report(res, saved=None):
         print("guardado  : %s" % saved)
 
 
+def save_manual(family, style, size_scale, tracking=1.0, px=100.0, path=None):
+    """Guarda un factor corregido a mano (source "manual")."""
+    scale = float(size_scale)
+    if not 0.2 <= scale <= 5.0:
+        raise ValueError("factor de tamaño fuera de rango (0.2–5.0)")
+    entry = {"size_scale": round(scale, 4),
+             "tracking": [[float(px or 100), round(float(tracking), 4)]],
+             "source": "manual", "calibrated_at": _today()}
+    return fontdb.save(family, style, entry, path)
+
+
 def uncalibrated(family, style=None):
     """True si familia/estilo no está calibrada (usuario ni predefinida)."""
     return not fontdb.is_calibrated(family, style)
 
 
 def missing_fonts(manifest):
-    """Familias del diseño que todavía no tienen factor guardado."""
+    """Pares familia/estilo del diseño sin factor guardado."""
     seen, out = set(), []
     for lay in manifest.get("layers") or []:
         t = lay.get("text")
         if not t:
             continue
         fam = (t.get("font_family") or "").strip()
-        if not fam or fam in seen or not uncalibrated(fam, t.get("font_style")):
+        style = (t.get("font_style") or "").strip()
+        key = (fam.casefold(), style.casefold())
+        if not fam or key in seen or not uncalibrated(fam, style):
             continue
-        seen.add(fam)
+        seen.add(key)
         out.append({"family": fam, "style": t.get("font_style"),
                     "px": t.get("font_size_px"), "layer": lay.get("name"),
                     "content": t.get("content")})

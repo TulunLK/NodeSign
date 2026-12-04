@@ -893,15 +893,21 @@ class PairTest(unittest.TestCase):
         self.assertIn("calibrated_at", ent)
         self.assertNotIn("style", ent)                   # el estilo es la clave
 
-    def test_fuentes_faltantes(self):
+    def _use_fonts(self, data):
         path = os.path.join(self.d, "fonts.json")
         with open(path, "w") as f:
-            f.write('{"Montserrat": {"style": "Black", "size_scale": 1.16}}')
+            json.dump(data, f)
         old = os.environ.get("D2F_FONTS_JSON")
         os.environ["D2F_FONTS_JSON"] = path
         self.addCleanup(lambda: os.environ.__setitem__("D2F_FONTS_JSON", old)
                         if old is not None
                         else os.environ.pop("D2F_FONTS_JSON", None))
+        fontdb.invalidate()
+        return path
+
+    def test_fuentes_faltantes(self):
+        self._use_fonts({"Montserrat": {"style": "Black",
+                                        "size_scale": 1.16}})
         manifest = {"layers": [
             {"name": "A", "text": {"font_family": "Montserrat",
                                    "font_style": "Black", "font_size_px": 40}},
@@ -917,6 +923,37 @@ class PairTest(unittest.TestCase):
         # Roboto no está: aparece una vez y con la primera capa.
         self.assertEqual([g["family"] for g in got], ["Roboto"])
         self.assertEqual(got[0]["layer"], "B")
+
+    def test_fuentes_faltantes_por_estilo(self):
+        """Dos pesos de la misma familia son dos filas de calibración."""
+        self._use_fonts({})
+        manifest = {"layers": [
+            {"name": "A", "text": {"font_family": "Open Sans",
+                                   "font_style": "Bold", "font_size_px": 40}},
+            {"name": "B", "text": {"font_family": "Open Sans",
+                                   "font_style": "Regular", "font_size_px": 20}},
+            {"name": "C", "text": {"font_family": "Open Sans",
+                                   "font_style": "Regular", "font_size_px": 20}},
+        ]}
+        got = CAL.missing_fonts(manifest)
+        self.assertEqual([(g["family"], g["style"]) for g in got],
+                         [("Open Sans", "Bold"), ("Open Sans", "Regular")])
+
+    def test_manual_guarda_factor(self):
+        path = self._use_fonts({})
+        saved = CAL.save_manual("Open Sans", "Bold", 1.2234, 0.98,
+                                px=40, path=path)
+        data = json.load(open(saved))
+        ent = data["fonts"]["Open Sans"]["Bold"]
+        self.assertEqual(data["version"], 2)
+        self.assertEqual(ent["size_scale"], 1.2234)
+        self.assertEqual(ent["tracking"], [[40.0, 0.98]])
+        self.assertEqual(ent["source"], "manual")
+        fontdb.invalidate()
+        self.assertEqual(fontdb.lookup("Open Sans", "bold")["size_scale"],
+                         1.2234)
+        with self.assertRaises(ValueError):
+            CAL.save_manual("Open Sans", "Bold", 9, path=path)
 
 
 class FontDbTest(unittest.TestCase):

@@ -87,6 +87,8 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--vonk` | enlaza los textos a un JSON editable con Vonk Ultra en vez de hornearlos |
 | `--calibrate-pair DISENO` | calibra una fuente con el diseño de FigCraft y un `.comp` de Fusion donde el texto se ve igual |
 | `--fusion-comp COMP` | `.comp` de Fusion de referencia (con `--calibrate-pair`) |
+| `--set-font FAMILIA[:ESTILO]` | guarda a mano el factor de una fuente (con `--size-scale`) |
+| `--size-scale X` | factor de tamaño para `--set-font` (más factor = texto más chico) |
 | `--fusion-tool NODO` | `TextPlus` concreto del comp si hay varios |
 | `--layer CAPA` | capa de texto del diseño a calibrar (si hay varias) |
 | `--frame-height PX` | alto del comp de Fusion (por defecto, el del diseño) |
@@ -273,10 +275,20 @@ por la familia de la capa (y por el texto); con `--fusion-tool` o `--layer` se
 elige a mano.
 
 En la app hay una sección **Calibración de fuentes** que se activa sola cuando el
-diseño usa una familia que no está en la base: muestra la fuente y los px,
-pedís el `.comp` de Fusion, calculás y se guarda; la próxima conversión ya sale
-calibrada (y regenera el comp al terminar). La CLI avisa lo mismo después de
-convertir: lista las fuentes sin calibrar y sugiere el comando exacto.
+diseño usa un par familia/estilo que no está en la base (dos pesos de la misma
+familia son dos filas): muestra la fuente y los px, pedís el `.comp` de Fusion,
+calculás y se guarda; la próxima conversión ya sale calibrada (y regenera el comp
+al terminar). La CLI avisa lo mismo después de convertir: lista las fuentes sin
+calibrar y sugiere el comando exacto.
+
+Si no querés hacer el comp de Fusion (o el resultado no te cierra), cada fila
+tiene **Manual…**: un factor de tamaño y un tracking con los que ajustás a ojo
+(sube el factor = sale más chico) y se guarda con `source: "manual"`. El
+equivalente por consola:
+
+```bash
+design2fusion --set-font "Open Sans:Bold" --size-scale 1.19 --font-tracking 0.99
+```
 
 ### Base de calibración (`fonts.json`)
 

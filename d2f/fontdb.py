@@ -98,6 +98,14 @@ def lookup(family, style=None):
         key = None
         if style and style in styles:
             key = style
+        elif style:
+            low = style.lower()
+            for name in styles:
+                if name.lower() == low and name != ANY_STYLE:
+                    key = name
+                    break
+            if not key and ANY_STYLE in styles:
+                key = ANY_STYLE
         elif ANY_STYLE in styles:
             key = ANY_STYLE
         if key:

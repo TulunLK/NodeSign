@@ -21,14 +21,16 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import calibrate_pair, missing_fonts, save_pair
+    from .calib import calibrate_pair, missing_fonts, save_manual, save_pair
+    from . import fontdb
     from .cli import convert, effect_choices
     from .comp import available_presets
     from .settings import OUT_BASE
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import calibrate_pair, missing_fonts, save_pair
+    from d2f.calib import calibrate_pair, missing_fonts, save_manual, save_pair
+    from d2f import fontdb
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
@@ -639,6 +641,8 @@ class MainWindow(Adw.ApplicationWindow):
         entry.set_hexpand(True)
         pick = Gtk.Button(label="Elegir…")
         go = Gtk.Button(label="Calibrar")
+        manual = Gtk.Button(label="Manual…")
+        manual.set_tooltip_text("Ajustar el factor a ojo, sin .comp de Fusion")
         status = Gtk.Label(label="")
         status.set_halign(Gtk.Align.START)
         status.add_css_class("dim-label")
@@ -680,14 +684,89 @@ class MainWindow(Adw.ApplicationWindow):
 
             threading.Thread(target=work, daemon=True).start()
 
+        def on_manual(_b):
+            self.manual_dialog(it, status)
+
         pick.connect("clicked", on_pick)
         go.connect("clicked", on_cal)
+        manual.connect("clicked", on_manual)
         row.append(entry)
         row.append(pick)
         row.append(go)
+        row.append(manual)
         box.append(row)
         box.append(status)
         return box
+
+    def manual_dialog(self, it, status):
+        """Ajuste manual del factor y del tracking de una fuente."""
+        fam = it["family"]
+        style = it.get("style") or ""
+        cur = fontdb.lookup(fam, style) or {}
+        pts = cur.get("tracking") or []
+        win = Gtk.Window(title="Calibración manual", modal=True,
+                         transient_for=self)
+        win.set_default_size(430, 240)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(box, "set_margin_" + edge)(18)
+        title = Gtk.Label(label="%s %s" % (fam, style))
+        title.add_css_class("opt-label")
+        title.set_halign(Gtk.Align.START)
+        box.append(title)
+        hint = Gtk.Label(
+            label="Cambiá el factor hasta que el texto mida lo mismo que en "
+                  "el diseño (más factor = texto más chico en Fusion).")
+        hint.set_wrap(True)
+        hint.set_halign(Gtk.Align.START)
+        hint.add_css_class("dim-label")
+        box.append(hint)
+
+        grid = Gtk.Grid(column_spacing=12, row_spacing=8)
+        l1 = Gtk.Label(label="Factor de tamaño")
+        l1.set_halign(Gtk.Align.START)
+        sp = Gtk.SpinButton.new_with_range(0.5, 3.0, 0.01)
+        sp.set_digits(3)
+        sp.set_value(float(cur.get("size_scale") or 1.16))
+        l2 = Gtk.Label(label="Tracking (espaciado)")
+        l2.set_halign(Gtk.Align.START)
+        tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
+        tr.set_digits(3)
+        tr.set_value(float(pts[0][1]) if pts else 1.0)
+        grid.attach(l1, 0, 0, 1, 1)
+        grid.attach(sp, 1, 0, 1, 1)
+        grid.attach(l2, 0, 1, 1, 1)
+        grid.attach(tr, 1, 1, 1, 1)
+        box.append(grid)
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions.set_halign(Gtk.Align.END)
+        cancel = Gtk.Button(label="Cancelar")
+        ok = Gtk.Button(label="Guardar")
+        ok.add_css_class("suggested-action")
+        actions.append(cancel)
+        actions.append(ok)
+        box.append(actions)
+        win.set_child(box)
+
+        def close(_b=None):
+            win.destroy()
+
+        def save(_b):
+            try:
+                path = save_manual(fam, style, sp.get_value(),
+                                   tr.get_value(), px=it.get("px") or 100)
+            except Exception as e:  # noqa: BLE001
+                status.set_text("Error: %s" % e)
+                return
+            status.set_text("Calibrado a mano: factor %.3f → %s"
+                            % (sp.get_value(), path))
+            win.destroy()
+            GLib.timeout_add(600, self.on_convert_clicked, None)
+
+        cancel.connect("clicked", close)
+        ok.connect("clicked", save)
+        win.present()
 
     @staticmethod
     def _picked(dialog, result, entry):
