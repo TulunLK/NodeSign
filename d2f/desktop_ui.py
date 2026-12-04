@@ -828,7 +828,7 @@ class MainWindow(Adw.ApplicationWindow):
                 body=msg,
             )
         dialog.add_response("ok", "OK")
-        dialog.present(self)
+        dialog.present()  # GTK4: el padre se fija con set_transient_for
 
 
 # -----------------------------------------------------------------------------
