@@ -447,7 +447,8 @@ def print_pair_report(res, saved=None):
         print("guardado  : %s" % saved)
 
 
-def save_manual(family, style, size_scale, tracking=1.0, px=100.0, path=None):
+def save_manual(family, style, size_scale, tracking=1.0, px=100.0,
+                fusion_size=None, frame_height=None, path=None):
     """Guarda un factor corregido a mano (source "manual")."""
     scale = float(size_scale)
     if not 0.2 <= scale <= 5.0:
@@ -455,6 +456,10 @@ def save_manual(family, style, size_scale, tracking=1.0, px=100.0, path=None):
     entry = {"size_scale": round(scale, 4),
              "tracking": [[float(px or 100), round(float(tracking), 4)]],
              "source": "manual", "calibrated_at": _today()}
+    if fusion_size is not None:
+        entry["fusion_size"] = round(float(fusion_size), 6)
+    if frame_height is not None:
+        entry["frame_height"] = float(frame_height)
     return fontdb.save(family, style, entry, path)
 
 

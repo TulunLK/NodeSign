@@ -704,26 +704,35 @@ class MainWindow(Adw.ApplicationWindow):
         return box
 
     def manual_dialog(self, it=None, status=None):
-        """Calibración manual de una o varias fuentes en una sola pasada."""
+        """Calibración manual: se ingresa el Size de Fusion y el px del diseño."""
         it = it or {}
         win = Gtk.Window(title="Calibración manual", modal=True,
                          transient_for=self)
-        win.set_default_size(560, 520)
+        win.set_default_size(680, 560)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         for edge in ("top", "bottom", "start", "end"):
             getattr(box, "set_margin_" + edge)(16)
 
         hint = Gtk.Label(
-            label="factor = px del diseño / (alto del frame × Size de Fusion). "
-                  "Más factor = texto más chico en Fusion.")
+            label="Poné el Size exacto que ves en Fusion y los px del texto "
+                  "en el diseño. El factor se calcula solo.")
         hint.set_wrap(True)
         hint.set_halign(Gtk.Align.START)
         hint.add_css_class("dim-label")
         box.append(hint)
 
+        ori_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ori_lab = Gtk.Label(label="Formato del proyecto")
+        ori_lab.set_halign(Gtk.Align.START)
+        ori = Gtk.DropDown.new_from_strings(
+            ["1920 × 1080 (horizontal)", "1080 × 1920 (vertical)"])
+        ori_row.append(ori_lab)
+        ori_row.append(ori)
+        box.append(ori_row)
+
         head = Gtk.Grid(column_spacing=8, row_spacing=6)
-        titles = ("Fuente", "Estilo", "Factor", "Tracking", "")
-        for c, t in enumerate(titles):
+        for c, t in enumerate(("Fuente", "Estilo", "px diseño",
+                               "Size (Fusion)", "Tracking", "Factor")):
             lab = Gtk.Label(label=t)
             lab.add_css_class("opt-label")
             lab.set_halign(Gtk.Align.START)
@@ -732,38 +741,59 @@ class MainWindow(Adw.ApplicationWindow):
 
         rows = []
 
+        def frame_h():
+            return 1080.0 if ori.get_selected() == 0 else 1920.0
+
+        def refresh_factors():
+            for item in rows:
+                px = item["px"].get_value()
+                size = item["size"].get_value()
+                fac = px / (frame_h() * size) if size > 0 else 0.0
+                item["fac"].set_text("%.4f" % fac)
+
         def add_row(prefill=None):
             prefill = prefill or {}
             fam0 = prefill.get("family") or ""
             style0 = prefill.get("style") or "Regular"
+            px0 = float(prefill.get("px") or 100.0)
             cur = fontdb.lookup(fam0, style0) if fam0 else {}
             pts = cur.get("tracking") or []
+            size0 = cur.get("fusion_size")
+            if size0 is None:
+                fac0 = float(cur.get("size_scale") or 1.16)
+                size0 = px0 / (frame_h() * fac0)
             g = Gtk.Grid(column_spacing=8, row_spacing=6)
             g.set_hexpand(True)
             fam = Gtk.Entry()
             fam.set_placeholder_text("p. ej. Open Sans")
             fam.set_text(fam0)
             fam.set_hexpand(True)
-            fam.set_width_chars(16)
+            fam.set_width_chars(14)
             sty = Gtk.Entry()
             sty.set_width_chars(9)
             sty.set_text(style0)
-            sp = Gtk.SpinButton.new_with_range(0.5, 3.0, 0.01)
-            sp.set_digits(3)
-            sp.set_value(float(cur.get("size_scale") or 1.16))
+            spx = Gtk.SpinButton.new_with_range(1, 2000, 1)
+            spx.set_digits(0)
+            spx.set_value(px0)
+            ssz = Gtk.SpinButton.new_with_range(0.001, 5.0, 0.001)
+            ssz.set_digits(6)
+            ssz.set_width_chars(10)
+            ssz.set_value(float(size0))
             tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
             tr.set_digits(3)
             tr.set_value(float(pts[0][1]) if pts else 1.0)
+            fac = Gtk.Label(label="")
+            fac.add_css_class("dim-label")
             delb = Gtk.Button(label="×")
             delb.set_tooltip_text("Quitar esta fuente")
-            g.attach(fam, 0, 0, 1, 1)
-            g.attach(sty, 1, 0, 1, 1)
-            g.attach(sp, 2, 0, 1, 1)
-            g.attach(tr, 3, 0, 1, 1)
-            g.attach(delb, 4, 0, 1, 1)
-            item = {"grid": g, "fam": fam, "sty": sty, "sp": sp, "tr": tr}
+            for c, w in enumerate((fam, sty, spx, ssz, tr, fac, delb)):
+                g.attach(w, c, 0, 1, 1)
+            item = {"grid": g, "fam": fam, "sty": sty, "px": spx,
+                    "size": ssz, "tr": tr, "fac": fac}
             rows.append(item)
             holder.append(g)
+            spx.connect("value-changed", lambda _s: refresh_factors())
+            ssz.connect("value-changed", lambda _s: refresh_factors())
 
             def remove(_b):
                 if item in rows:
@@ -771,16 +801,18 @@ class MainWindow(Adw.ApplicationWindow):
                 holder.remove(g)
 
             delb.connect("clicked", remove)
+            refresh_factors()
 
         holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_child(holder)
         scroll.set_vexpand(True)
-        scroll.set_min_content_height(180)
+        scroll.set_min_content_height(170)
         box.append(scroll)
 
         add_row(it if it.get("family") else None)
+        ori.connect("notify::selected", lambda _d, _p: refresh_factors())
 
         add_btn = Gtk.Button(label="+ Agregar otra fuente")
         add_btn.set_halign(Gtk.Align.START)
@@ -807,18 +839,24 @@ class MainWindow(Adw.ApplicationWindow):
             win.destroy()
 
         def save(_b):
+            h = frame_h()
             done, errs = [], []
             for item in list(rows):
                 fam = item["fam"].get_text().strip()
                 if not fam:
                     continue
                 style = item["sty"].get_text().strip() or "Regular"
+                px = item["px"].get_value()
+                size = item["size"].get_value()
+                if size <= 0:
+                    errs.append("%s %s: Size inválido" % (fam, style))
+                    continue
+                fac = px / (h * size)
                 try:
-                    save_manual(fam, style, item["sp"].get_value(),
-                                item["tr"].get_value(),
-                                px=(it.get("px") or 100))
-                    done.append("%s %s · %.3f" % (
-                        fam, style, item["sp"].get_value()))
+                    save_manual(fam, style, fac, item["tr"].get_value(),
+                                px=px, fusion_size=size, frame_height=h)
+                    done.append("%s %s · Size %.6g · factor %.3f"
+                                % (fam, style, size, fac))
                 except Exception as e:  # noqa: BLE001
                     errs.append("%s %s: %s" % (fam, style, e))
             if not done and not errs:
