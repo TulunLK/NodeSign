@@ -476,12 +476,17 @@ class MainWindow(Adw.ApplicationWindow):
         content.append(options_container)
 
         # Convert button
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         btn_box.set_halign(Gtk.Align.CENTER)
         self.convert_btn = Gtk.Button(label="Convertir")
         self.convert_btn.add_css_class("btn-convert")
         self.convert_btn.connect("clicked", self.on_convert_clicked)
+        self.calib_btn = Gtk.Button(label="Calibrar fuente…")
+        self.calib_btn.set_tooltip_text(
+            "Ajustar a mano el factor de tamaño y el tracking de una fuente")
+        self.calib_btn.connect("clicked", lambda _b: self.manual_dialog())
         btn_box.append(self.convert_btn)
+        btn_box.append(self.calib_btn)
         content.append(btn_box)
 
         # Output section
@@ -698,24 +703,22 @@ class MainWindow(Adw.ApplicationWindow):
         box.append(status)
         return box
 
-    def manual_dialog(self, it, status):
-        """Ajuste manual del factor y del tracking de una fuente."""
-        fam = it["family"]
-        style = it.get("style") or ""
-        cur = fontdb.lookup(fam, style) or {}
+    def manual_dialog(self, it=None, status=None):
+        """Ajuste manual de factor y tracking, con fuente elegible."""
+        it = it or {}
+        fam0 = it.get("family") or ""
+        style0 = it.get("style") or "Regular"
+        cur = fontdb.lookup(fam0, style0) if fam0 else {}
         pts = cur.get("tracking") or []
         win = Gtk.Window(title="Calibración manual", modal=True,
                          transient_for=self)
-        win.set_default_size(430, 240)
+        win.set_default_size(460, 330)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         for edge in ("top", "bottom", "start", "end"):
             getattr(box, "set_margin_" + edge)(18)
-        title = Gtk.Label(label="%s %s" % (fam, style))
-        title.add_css_class("opt-label")
-        title.set_halign(Gtk.Align.START)
-        box.append(title)
+
         hint = Gtk.Label(
-            label="Cambiá el factor hasta que el texto mida lo mismo que en "
+            label="Ajustá el factor hasta que el texto mida lo mismo que en "
                   "el diseño (más factor = texto más chico en Fusion).")
         hint.set_wrap(True)
         hint.set_halign(Gtk.Align.START)
@@ -723,21 +726,35 @@ class MainWindow(Adw.ApplicationWindow):
         box.append(hint)
 
         grid = Gtk.Grid(column_spacing=12, row_spacing=8)
-        l1 = Gtk.Label(label="Factor de tamaño")
+        l0 = Gtk.Label(label="Fuente (familia)")
+        l0.set_halign(Gtk.Align.START)
+        fam_entry = Gtk.Entry()
+        fam_entry.set_placeholder_text("p. ej. Open Sans")
+        fam_entry.set_text(fam0)
+        l1 = Gtk.Label(label="Estilo")
         l1.set_halign(Gtk.Align.START)
+        style_entry = Gtk.Entry()
+        style_entry.set_placeholder_text("Regular, Bold, Black…")
+        style_entry.set_text(style0)
+        l2 = Gtk.Label(label="Factor de tamaño")
+        l2.set_halign(Gtk.Align.START)
         sp = Gtk.SpinButton.new_with_range(0.5, 3.0, 0.01)
         sp.set_digits(3)
         sp.set_value(float(cur.get("size_scale") or 1.16))
-        l2 = Gtk.Label(label="Tracking (espaciado)")
-        l2.set_halign(Gtk.Align.START)
+        l3 = Gtk.Label(label="Tracking (espaciado)")
+        l3.set_halign(Gtk.Align.START)
         tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
         tr.set_digits(3)
         tr.set_value(float(pts[0][1]) if pts else 1.0)
-        grid.attach(l1, 0, 0, 1, 1)
-        grid.attach(sp, 1, 0, 1, 1)
-        grid.attach(l2, 0, 1, 1, 1)
-        grid.attach(tr, 1, 1, 1, 1)
+        for i, w in enumerate((l0, fam_entry, l1, style_entry, l2, sp, l3, tr)):
+            grid.attach(w, i % 2, i // 2, 1, 1)
         box.append(grid)
+
+        st = Gtk.Label(label="")
+        st.set_halign(Gtk.Align.START)
+        st.set_wrap(True)
+        st.add_css_class("dim-label")
+        box.append(st)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         actions.set_halign(Gtk.Align.END)
@@ -753,19 +770,28 @@ class MainWindow(Adw.ApplicationWindow):
             win.destroy()
 
         def save(_b):
+            fam = fam_entry.get_text().strip()
+            style = style_entry.get_text().strip() or "Regular"
+            if not fam:
+                st.set_text("Escribí la familia de la fuente")
+                return
             try:
                 path = save_manual(fam, style, sp.get_value(),
                                    tr.get_value(), px=it.get("px") or 100)
             except Exception as e:  # noqa: BLE001
-                status.set_text("Error: %s" % e)
+                st.set_text("Error: %s" % e)
                 return
-            status.set_text("Calibrado a mano: factor %.3f → %s"
-                            % (sp.get_value(), path))
-            win.destroy()
-            GLib.timeout_add(600, self.on_convert_clicked, None)
+            msg = "Guardado: %s %s · factor %.3f" % (
+                fam, style, sp.get_value())
+            if status is not None:
+                status.set_text(msg + " → %s" % path)
+            st.set_text(msg)
+            GLib.timeout_add(900, close)
+            GLib.timeout_add(1200, self.on_convert_clicked, None)
 
         cancel.connect("clicked", close)
         ok.connect("clicked", save)
+        fam_entry.connect("activate", lambda _e: save(None))
         win.present()
 
     @staticmethod
