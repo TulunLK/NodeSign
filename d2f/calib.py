@@ -12,6 +12,7 @@ Flujo:
 """
 import json
 import os
+import re
 
 from . import fonts
 from .comp import lua_q, tool_block
@@ -248,3 +249,247 @@ def print_report(res):
         print("  %-18s size_scale %.4f  tracking %s"
               % (fam, v["size_scale"], v["tracking"]))
     print("\n--write-fonts guarda esto en %s" % os.path.expanduser(FONTS_JSON))
+
+
+# ---------------------------------------------------------------------------
+# Calibración por par: diseño de FigCraft + comp de Fusion con la misma fuente
+# ---------------------------------------------------------------------------
+
+_TEXT_RE = re.compile(r"(?m)^\t*([A-Za-z_]\w*) = TextPlus \{")
+_VALUE_RE = r"%s = Input \{ Value = ([^,}]+)"
+
+
+def _braces(src, start):
+    i = src.index("{", start)
+    depth = 0
+    for k in range(i, len(src)):
+        c = src[k]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return src[start:k + 1]
+    raise ValueError("llave sin cerrar en el comp")
+
+
+def _unlua(s):
+    """'\"A\\\"B\"' -> 'A"B' (valor de un Input de texto del .comp)."""
+    out, esc = [], False
+    for ch in s:
+        if esc:
+            out.append({"n": "\n", "t": "\t"}.get(ch, ch))
+            esc = False
+        elif ch == "\\":
+            esc = True
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _comp_input(block, key):
+    """Valor literal de un Input del bloque, o None si está cableado/ausente."""
+    m = re.search(r"(?m)^\t*%s = Input \{ Value = " % re.escape(key), block)
+    if not m:
+        return None
+    rest = block[m.end():]
+    if rest.startswith('"'):
+        i = 1
+        while i < len(rest):
+            if rest[i] == "\\":
+                i += 2
+                continue
+            if rest[i] == '"':
+                return _unlua(rest[1:i])
+            i += 1
+        return None
+    m2 = re.match(r"[^,}\s]+", rest)
+    return m2.group(0) if m2 else None
+
+
+def read_fusion_texts(comp_path):
+    """TextPlus del comp con Font, Style, Size, CharacterSpacing y StyledText."""
+    with open(comp_path, encoding="utf-8", errors="replace") as f:
+        src = f.read()
+    out = []
+    for m in _TEXT_RE.finditer(src):
+        block = _braces(src, m.start(1))
+        try:
+            size = float(_comp_input(block, "Size"))
+        except (TypeError, ValueError):
+            continue
+        cs = _comp_input(block, "CharacterSpacing")
+        out.append({
+            "tool": m.group(1),
+            "font": _comp_input(block, "Font"),
+            "style": _comp_input(block, "Style"),
+            "size": size,
+            "spacing": float(cs) if cs not in (None, "") else 1.0,
+            "text": _comp_input(block, "StyledText"),
+        })
+    return out
+
+
+def pair_scale(figcraft_px, fusion_size, frame_height=1080.0):
+    """Factor para que `Size` de TextPlus rinda el font-size del diseño."""
+    if not fusion_size:
+        raise ValueError("el comp de Fusion no tiene un Size válido")
+    return float(figcraft_px) / (float(frame_height) * float(fusion_size))
+
+
+def _pick_fusion(texts, family, content, tool=None):
+    if tool:
+        hits = [t for t in texts if t["tool"] == tool]
+        if not hits:
+            raise ValueError("el comp no tiene un TextPlus %r" % tool)
+        return hits[0]
+    hits = [t for t in texts
+            if not family or (t["font"] or "").strip().lower()
+            == family.strip().lower()]
+    if len(hits) > 1 and content:
+        same = [t for t in hits if t["text"] == content]
+        hits = same or hits
+    if not hits:
+        fams = sorted({(t["font"] or "?") for t in texts})
+        raise ValueError("el comp no tiene un TextPlus con la fuente %r "
+                         "(hay: %s)" % (family, ", ".join(fams) or "ninguno"))
+    if len(hits) > 1:
+        raise ValueError("hay varios TextPlus con %r (%s); elegí uno con "
+                         "--fusion-tool" % (family,
+                                            ", ".join(t["tool"] for t in hits)))
+    return hits[0]
+
+
+def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
+                   fusion_tool=None, log=print):
+    """Lee el font-size del diseño y el Size del comp y guarda el factor."""
+    import tempfile
+    from .convert import info, normalize, pick_frame
+    from .mcp import MCP
+    from .model import build_manifest
+
+    tmp = tempfile.mkdtemp(prefix="d2f-pair-")
+    path, _name = normalize(src, tmp)
+    meta = info(path)
+    fr = pick_frame(meta)
+    with MCP(read_roots=(os.path.dirname(os.path.abspath(path)), tmp),
+             write_roots=(tmp,)) as m:
+        manifest, _warnings = build_manifest(m, path, fr, tmp, scale=1.0)
+    texts = [l for l in manifest["layers"] if l.get("text")]
+    if layer:
+        texts = [l for l in texts
+                 if (l.get("name") or "").strip().lower()
+                 == str(layer).strip().lower()]
+        if not texts:
+            raise ValueError("el diseño no tiene una capa de texto %r" % layer)
+    if family:
+        texts = [l for l in texts
+                 if (l["text"].get("font_family") or "").strip().lower()
+                 == family.strip().lower()]
+    if not texts:
+        raise ValueError("el diseño no tiene capas de texto que coincidan")
+    if len(texts) > 1:
+        # preferimos la capa con más texto, que es la que se calibra
+        texts.sort(key=lambda l: -len(l["text"].get("content") or ""))
+        log("aviso: hay %d capas de texto; uso %r (--layer para elegir otra)"
+            % (len(texts), texts[0].get("name")))
+    lay = texts[0]
+    t = lay["text"]
+    fam = family or t.get("font_family") or "?"
+    fused = _pick_fusion(read_fusion_texts(fusion_comp), fam,
+                         t.get("content"), fusion_tool)
+    if fused["style"] and t.get("font_style") and \
+            fused["style"].strip().lower() != t["font_style"].strip().lower():
+        log("aviso: el diseño usa %r y el comp %r"
+            % (t["font_style"], fused["style"]))
+    fh = float(frame_h or manifest["frame"]["height"] or 1080.0)
+    px = float(t.get("font_size_px") or 17.0)
+    scale = pair_scale(px, fused["size"], fh)
+    res = {
+        "family": fam, "style": t.get("font_style") or fused["style"],
+        "layer": lay.get("name"), "text": t.get("content"),
+        "figcraft_px": px, "fusion_size": fused["size"],
+        "fusion_tool": fused["tool"], "frame_height": fh,
+        "size_scale": round(scale, 4),
+        "spacing": fused["spacing"],
+    }
+    return res
+
+
+def save_pair(res, path=None):
+    """Guarda/actualiza la familia en fonts.json (sin tocar las demás)."""
+    p = os.path.expanduser(path or FONTS_JSON)
+    data = {}
+    if os.path.exists(p):
+        try:
+            with open(p, encoding="utf-8") as f:
+                data = json.load(f)
+        except ValueError:
+            data = {}
+    fam = res["family"]
+    old = data.get(fam) if isinstance(data.get(fam), dict) else {}
+    entry = dict(old)
+    entry["size_scale"] = res["size_scale"]
+    entry.setdefault("tracking", [[40, 1.0], [105, 1.0]])
+    entry.update({"source": "pair", "figcraft_px": res["figcraft_px"],
+                  "fusion_size": res["fusion_size"],
+                  "frame_height": res["frame_height"]})
+    if res.get("style"):
+        entry["style"] = res["style"]
+    data[fam] = entry
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    try:
+        from . import comp
+        comp._FONTS_CACHE.clear()
+    except Exception:
+        pass
+    return p
+
+
+def print_pair_report(res, saved=None):
+    print("fuente    : %s %s" % (res["family"], res.get("style") or ""))
+    print("capa      : %s  (%r)" % (res["layer"], (res["text"] or "")[:40]))
+    print("FigCraft  : %.3f px" % res["figcraft_px"])
+    print("Fusion    : Size %.6f  (nodo %s, frame %d)"
+          % (res["fusion_size"], res["fusion_tool"],
+             int(res["frame_height"])))
+    print("factor    : %.4f  ->  Size = px / (%d x %.4f)"
+          % (res["size_scale"], int(res["frame_height"]),
+             res["size_scale"]))
+    if saved:
+        print("guardado  : %s" % saved)
+
+
+def uncalibrated(family, style=None):
+    """True si la familia (o familia+estilo) todavía no está en la base."""
+    try:
+        with open(os.path.expanduser(FONTS_JSON), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return True
+    e = data.get(family)
+    if not isinstance(e, dict) or "size_scale" not in e:
+        return True
+    if style and e.get("style") and e["style"].lower() != style.lower():
+        return True
+    return False
+
+
+def missing_fonts(manifest):
+    """Familias del diseño que todavía no tienen factor guardado."""
+    seen, out = set(), []
+    for lay in manifest.get("layers") or []:
+        t = lay.get("text")
+        if not t:
+            continue
+        fam = (t.get("font_family") or "").strip()
+        if not fam or fam in seen or not uncalibrated(fam, t.get("font_style")):
+            continue
+        seen.add(fam)
+        out.append({"family": fam, "style": t.get("font_style"),
+                    "px": t.get("font_size_px"), "layer": lay.get("name"),
+                    "content": t.get("content")})
+    return out

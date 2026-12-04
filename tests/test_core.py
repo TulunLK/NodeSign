@@ -16,6 +16,7 @@ os.environ.setdefault("D2F_FONTS_JSON", os.path.join(
 from d2f.comp import (_hex_of, generate_comp, lua_q, node_name,  # noqa: E402
                       text_tracking)
 from d2f.model import slug  # noqa: E402
+import d2f.calib as CAL  # noqa: E402
 from d2f.settings import KIT, write_kit  # noqa: E402
 
 HAVE_IM = bool(shutil.which("convert") or shutil.which("magick"))
@@ -823,6 +824,89 @@ class TrackingTest(unittest.TestCase):
                 text = f.read()
         m.tearDown()
         self.assertIn("CharacterSpacing = Input { Value = 1.015 }", text)  # 17 px
+
+class PairTest(unittest.TestCase):
+    """Calibración por par: diseño FigCraft + .comp de Fusion."""
+
+    COMP = """{
+\tTools = ordered() {
+\t\tMiTexto = TextPlus {
+\t\t\tInputs = {
+\t\t\t\tFont = Input { Value = "Inter", },
+\t\t\t\tStyle = Input { Value = "Regular", },
+\t\t\t\tStyledText = Input { Value = "FIG\\"CRAFT", },
+\t\t\t\tSize = Input { Value = 0.079139 },
+\t\t\t\tCharacterSpacing = Input { Value = 1.05 },
+\t\t\t},
+\t\t},
+\t\tCableado = TextPlus {
+\t\t\tInputs = {
+\t\t\t\tStyledText = Input { SourceOp = "TextoJSON", Source = "Output", },
+\t\t\t\tSize = Input { Value = 0.05 },
+\t\t\t},
+\t\t},
+\t},
+\tActiveTool = "MiTexto"
+}
+"""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="d2f-pair-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.comp = os.path.join(self.d, "fus.comp")
+        with open(self.comp, "w") as f:
+            f.write(self.COMP)
+
+    def test_lee_textplus(self):
+        got = {t["tool"]: t for t in CAL.read_fusion_texts(self.comp)}
+        self.assertEqual(set(got), {"MiTexto", "Cableado"})
+        m = got["MiTexto"]
+        self.assertEqual((m["font"], m["style"]), ("Inter", "Regular"))
+        self.assertAlmostEqual(m["size"], 0.079139)
+        self.assertAlmostEqual(m["spacing"], 1.05)
+        self.assertEqual(m["text"], 'FIG"CRAFT')
+        self.assertIsNone(got["Cableado"]["text"])
+
+    def test_factor_del_par(self):
+        self.assertAlmostEqual(CAL.pair_scale(105, 0.084, 1080), 1.1574, 4)
+        self.assertAlmostEqual(CAL.pair_scale(100, 0.079139, 1080), 1.17, 3)
+        with self.assertRaises(ValueError):
+            CAL.pair_scale(100, 0, 1080)
+
+    def test_guarda_sin_pisar_otras(self):
+        path = os.path.join(self.d, "fonts.json")
+        with open(path, "w") as f:
+            f.write('{"Montserrat": {"size_scale": 1.16, "tracking": [[40, 1.0]]}}')
+        res = {"family": "Inter", "style": "Regular", "figcraft_px": 100.0,
+               "fusion_size": 0.079139, "frame_height": 1080.0,
+               "size_scale": 1.1702}
+        saved = CAL.save_pair(res, path)
+        self.assertEqual(saved, path)
+        with open(path) as f:
+            data = json.load(f)
+        self.assertIn("Montserrat", data)
+        self.assertAlmostEqual(data["Inter"]["size_scale"], 1.1702)
+        self.assertEqual(data["Inter"]["source"], "pair")
+
+    def test_fuentes_faltantes(self):
+        path = os.path.join(self.d, "fonts.json")
+        with open(path, "w") as f:
+            f.write('{"Montserrat": {"size_scale": 1.16}}')
+        old = CAL.FONTS_JSON
+        CAL.FONTS_JSON = path
+        self.addCleanup(setattr, CAL, "FONTS_JSON", old)
+        manifest = {"layers": [
+            {"name": "A", "text": {"font_family": "Montserrat",
+                                   "font_style": "Black", "font_size_px": 40}},
+            {"name": "B", "text": {"font_family": "Inter",
+                                   "font_style": "Regular", "font_size_px": 100}},
+            {"name": "C", "text": {"font_family": "Inter",
+                                   "font_style": "Regular", "font_size_px": 20}},
+        ]}
+        got = CAL.missing_fonts(manifest)
+        self.assertEqual([g["family"] for g in got], ["Inter"])
+        self.assertEqual(got[0]["layer"], "B")
+
 
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):

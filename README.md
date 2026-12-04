@@ -85,6 +85,11 @@ La app de escritorio es una interfaz gráfica completa con:
 | `--doc-macro PRESET` | escribe la ficha Markdown de la macro (`all` = todas las instaladas) |
 | `--doc-out DIR` | carpeta para `--doc-macro` (por defecto `<salida>/macros`) |
 | `--vonk` | enlaza los textos a un JSON editable con Vonk Ultra en vez de hornearlos |
+| `--calibrate-pair DISENO` | calibra una fuente con el diseño de FigCraft y un `.comp` de Fusion donde el texto se ve igual |
+| `--fusion-comp COMP` | `.comp` de Fusion de referencia (con `--calibrate-pair`) |
+| `--fusion-tool NODO` | `TextPlus` concreto del comp si hay varios |
+| `--layer CAPA` | capa de texto del diseño a calibrar (si hay varias) |
+| `--frame-height PX` | alto del comp de Fusion (por defecto, el del diseño) |
 | `--calibrate-font FAMILIA[:ESTILO] ...` | genera el comp de calibración tipográfica (varias fuentes, 3 por comp) |
 | `--measure-calibration PNG` | mide el render del comp de calibración (alto, ancho por px, escala em) |
 | `--calibration-meta JSON` | json de medidas si no está junto al PNG |
@@ -251,7 +256,28 @@ vía `text_tracking()`, que interpola linealmente y satura fuera del rango. Se e
 modo que el ancho coincide con el diseño sin tocar nada a mano. Para recalibrar, cambiar
 los dos puntos en `d2f/comp.py`.
 
-### Calibrar otras fuentes
+### Calibración por par (diseño ↔ Fusion)
+
+La forma corta de calibrar: hacés el mismo texto en FigCraft y en Fusion con la
+misma fuente, y le pasás los dos archivos.
+
+```bash
+design2fusion --calibrate-pair mi-diseno.figcraft \
+    --fusion-comp /ruta/mi_texto.comp
+```
+
+Lee el `font_size_px` de la capa del diseño y el `Size` del `TextPlus` del comp,
+y guarda `size_scale = px / (alto_del_frame × Size)` en
+`~/.config/design2fusion/fonts.json`. Si el comp tiene varios `TextPlus`, filtra
+por la familia de la capa (y por el texto); con `--fusion-tool` o `--layer` se
+elige a mano.
+
+En la app hay una sección **Calibración de fuentes** que se activa sola cuando el
+diseño usa una familia que no está en la base: muestra la fuente y los px,
+pedís el `.comp` de Fusion, calculás y se guarda; la próxima conversión ya sale
+calibrada (y regenera el comp al terminar).
+
+### Calibrar otras fuentes (referencia Pango)
 
 El ancho depende de las avanzadas de cada fuente, así que conviene medirla:
 
@@ -260,7 +286,7 @@ design2fusion --calibrate-font "Montserrat:Black" "Inter:Regular" \
     -o ~/Descargas/calibracion
 ```
 
-Genera `calibracion.comp` (2 fuentes por comp) con 4 filas por fuente: la muestra
+Genera `calibracion.comp` (una fuente por comp) con 4 filas por fuente: la muestra
 `AMANDA CARTER Agjy` a 40 y 105 px, cada tamaño con `CharacterSpacing` 1,0 **y** 1,1.
 El `Size` va crudo (`px / 1080`, sin el factor 1,21) para poder deducir el factor real.
 Abrí el comp en Resolve, exportá un frame PNG 1920×1080 y corré:

@@ -288,6 +288,17 @@ def main(argv=None):
     ap.add_argument("--write-fonts", action="store_true",
                     help="guarda los factores medidos en "
                          "~/.config/design2fusion/fonts.json")
+    ap.add_argument("--calibrate-pair", metavar="DISENO",
+                    help="calibra una fuente con un diseño de FigCraft y un "
+                         ".comp de Fusion donde el texto se ve igual")
+    ap.add_argument("--fusion-comp", metavar="COMP",
+                    help="comp de Fusion del texto de referencia (con --calibrate-pair)")
+    ap.add_argument("--fusion-tool", metavar="NODO",
+                    help="TextPlus concreto del comp (si hay varios)")
+    ap.add_argument("--layer", metavar="CAPA",
+                    help="capa de texto del diseño a usar (si hay varias)")
+    ap.add_argument("--frame-height", type=float, metavar="PX",
+                    help="alto del comp de Fusion (por defecto, el del diseño)")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
     ap.add_argument("--version", action="version", version="design2fusion " + __version__)
@@ -318,6 +329,24 @@ def main(argv=None):
             print("medidas : %s" % mpath)
         print("\nAbrí el comp en Resolve, renderizá un frame PNG 1920x1080 y "
               "corré:\n  design2fusion --measure-calibration <frame.png>")
+        return 0
+    if a.calibrate_pair:
+        from .calib import calibrate_pair, print_pair_report, save_pair
+        if not a.fusion_comp:
+            ap.error("--calibrate-pair necesita --fusion-comp")
+        try:
+            res = calibrate_pair(a.calibrate_pair, a.fusion_comp,
+                                 layer=a.layer or a.frame,
+                                 frame_h=a.frame_height,
+                                 fusion_tool=a.fusion_tool)
+            saved = save_pair(res)
+        except (RuntimeError, ValueError) as e:
+            print("error: %s" % e, file=sys.stderr)
+            return 1
+        if a.json:
+            print(json.dumps(res, indent=1, ensure_ascii=False))
+        else:
+            print_pair_report(res, saved)
         return 0
     if a.measure_calibration:
         from .calib import measure, print_report, save_fonts

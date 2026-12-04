@@ -9,6 +9,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, Gio, GLib, Gdk, GdkPixbuf
 
+import json
 import os
 import sys
 import threading
@@ -20,12 +21,14 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
+    from .calib import calibrate_pair, missing_fonts, save_pair
     from .cli import convert, effect_choices
     from .comp import available_presets
     from .settings import OUT_BASE
 except ImportError:
     import d2f
     __version__ = d2f.__version__
+    from d2f.calib import calibrate_pair, missing_fonts, save_pair
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
@@ -480,6 +483,11 @@ class MainWindow(Adw.ApplicationWindow):
         content.append(btn_box)
 
         # Output section
+        self.cal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.cal_box.set_visible(False)
+        self.cal_box.add_css_class("card")
+        content.append(self.cal_box)
+
         self.output = OutputSection()
         content.append(self.output)
 
@@ -563,6 +571,9 @@ class MainWindow(Adw.ApplicationWindow):
                 link_text=link_text,
             )
 
+            result["src"] = src.rstrip("\r\n")
+            result["frame_name"] = frame
+
             # Agregar lista de capas
             capas_dir = os.path.join(result["outdir"], "capas")
             if os.path.isdir(capas_dir):
@@ -582,6 +593,110 @@ class MainWindow(Adw.ApplicationWindow):
     def on_conversion_done(self, result):
         self.set_converting(False)
         self.output.show_result(result)
+        self.check_fonts(result)
+
+    def check_fonts(self, result):
+        """Si el diseño usa fuentes sin calibrar, abre la sección de calibración."""
+        for child in list(self.cal_box):
+            self.cal_box.remove(child)
+        try:
+            with open(result["manifest"], encoding="utf-8") as f:
+                manifest = json.load(f)
+        except Exception:
+            self.cal_box.set_visible(False)
+            return
+        items = missing_fonts(manifest)
+        if not items:
+            self.cal_box.set_visible(False)
+            return
+        title = Gtk.Label(label="Calibración de fuentes")
+        title.add_css_class("opt-label")
+        title.set_halign(Gtk.Align.START)
+        self.cal_box.append(title)
+        hint = Gtk.Label(
+            label="Estas fuentes todavía no tienen factor guardado. Hacé el "
+                  "mismo texto en Fusion con la misma fuente, elegí ese .comp "
+                  "y se calcula solo.")
+        hint.set_wrap(True)
+        hint.set_halign(Gtk.Align.START)
+        hint.add_css_class("dim-label")
+        self.cal_box.append(hint)
+        for it in items:
+            self.cal_box.append(self.font_row(it, result))
+        self.cal_box.set_visible(True)
+
+    def font_row(self, it, result):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        label = Gtk.Label(label="%s %s · %s px · capa %r"
+                          % (it["family"], it.get("style") or "",
+                             ("%g" % it["px"]) if it["px"] else "?",
+                             it.get("layer") or "?"))
+        label.set_halign(Gtk.Align.START)
+        box.append(label)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("ruta al .comp de Fusion")
+        entry.set_hexpand(True)
+        pick = Gtk.Button(label="Elegir…")
+        go = Gtk.Button(label="Calibrar")
+        status = Gtk.Label(label="")
+        status.set_halign(Gtk.Align.START)
+        status.add_css_class("dim-label")
+
+        def on_pick(_b):
+            dialog = Gtk.FileDialog()
+            dialog.set_title("Comp de Fusion con el mismo texto")
+            filt = Gtk.FileFilter()
+            filt.set_name("Comp de Fusion (*.comp)")
+            filt.add_pattern("*.comp")
+            dialog.set_default_filter(filt)
+            dialog.open(self, None, lambda d, r: self._picked(d, r, entry))
+
+        def on_cal(_b):
+            path = entry.get_text().strip()
+            if not path:
+                status.set_text("Elegí primero el .comp de Fusion")
+                return
+            go.set_sensitive(False)
+            status.set_text("Calibrando…")
+
+            def work():
+                try:
+                    res = calibrate_pair(result.get("src") or "",
+                                         path, layer=it.get("layer"))
+                    saved = save_pair(res)
+                    GLib.idle_add(done, res, saved, None)
+                except Exception as e:  # noqa: BLE001
+                    GLib.idle_add(done, None, None, str(e))
+
+            def done(res, saved, err):
+                go.set_sensitive(True)
+                if err:
+                    status.set_text("Error: %s" % err)
+                    return
+                status.set_text("Calibrado: factor %.4f → %s"
+                                % (res["size_scale"], saved))
+                GLib.timeout_add(600, self.on_convert_clicked, None)
+
+            threading.Thread(target=work, daemon=True).start()
+
+        pick.connect("clicked", on_pick)
+        go.connect("clicked", on_cal)
+        row.append(entry)
+        row.append(pick)
+        row.append(go)
+        box.append(row)
+        box.append(status)
+        return box
+
+    @staticmethod
+    def _picked(dialog, result, entry):
+        try:
+            f = dialog.open_finish(result)
+        except Exception:
+            return
+        if f:
+            entry.set_text(f.get_path() or "")
 
     def on_conversion_error(self, error_msg):
         self.set_converting(False)
