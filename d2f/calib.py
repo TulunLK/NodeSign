@@ -566,6 +566,39 @@ def uncalibrated(family, style=None):
     return not fontdb.is_calibrated(family, style)
 
 
+VERIFIED_SOURCES = ("measured-pair", "pair", "pair-images", "pango",
+                     "manual")
+
+
+def font_status(manifest):
+    """Estado de calibración de cada par (familia, estilo) del diseño.
+
+    Devuelve [{family, style, px, layer, calibrated, source, origin}].
+    `calibrated` sólo si la entrada existe y su `source` es una medición
+    verificada; una estimación `opentype-metrics` cuenta como sin calibrar.
+    """
+    seen, out = set(), []
+    for lay in manifest.get("layers") or []:
+        t = lay.get("text")
+        if not t:
+            continue
+        fam = (t.get("font_family") or "").strip()
+        style = (t.get("font_style") or "").strip()
+        key = (fam.casefold(), style.casefold())
+        if not fam or key in seen:
+            continue
+        seen.add(key)
+        ent = fontdb.lookup(fam, style)
+        src = ent.get("source")
+        out.append({
+            "family": fam, "style": t.get("font_style"),
+            "px": t.get("font_size_px"), "layer": lay.get("name"),
+            "calibrated": bool(ent) and src in VERIFIED_SOURCES,
+            "source": src, "origin": ent.get("origin"),
+        })
+    return out
+
+
 def auto_fonts(manifest):
     """Pares familia/estilo resueltos por métricas OpenType (no bloqueantes)."""
     seen, out = set(), []

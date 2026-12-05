@@ -21,10 +21,10 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (analyze_design, auto_fonts, calibrate_pair, measure,
-                        missing_fonts,
-                    design_rows, save_fonts, save_manual,
-                    save_pair, spec_for, write_calibration)
+    from .calib import (VERIFIED_SOURCES, analyze_design, auto_fonts,
+                        calibrate_pair, font_status, measure, missing_fonts,
+                        design_rows, save_fonts, save_manual,
+                        save_pair, spec_for, write_calibration)
     from . import fontdb
     from .cli import convert, effect_choices
     from .comp import available_presets
@@ -32,9 +32,10 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (analyze_design, auto_fonts, calibrate_pair, measure,
-                       missing_fonts, design_rows, save_fonts, save_manual, save_pair,
-                       spec_for, write_calibration)
+    from d2f.calib import (VERIFIED_SOURCES, analyze_design, auto_fonts,
+                           calibrate_pair, font_status, measure, missing_fonts,
+                           design_rows, save_fonts, save_manual, save_pair,
+                           spec_for, write_calibration)
     from d2f import fontdb
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
@@ -398,6 +399,22 @@ class MainWindow(Adw.ApplicationWindow):
         self.design_hint.set_visible(False)
         content.append(self.design_hint)
 
+        # Aviso de estado de calibración de las fuentes del diseño cargado
+        self.font_banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                                   spacing=10)
+        self.font_banner.set_visible(False)
+        self.font_banner_label = Gtk.Label(label="")
+        self.font_banner_label.set_wrap(True)
+        self.font_banner_label.set_xalign(0.0)
+        self.font_banner_label.set_hexpand(True)
+        self.font_banner_btn = Gtk.Button(label="Calibrar faltantes…")
+        self.font_banner_btn.set_visible(False)
+        self.font_banner_btn.connect("clicked", self.on_calibrar_faltantes)
+        self.font_banner.append(self.font_banner_label)
+        self.font_banner.append(self.font_banner_btn)
+        content.append(self.font_banner)
+        self._font_missing = []
+
         # Options
         # Options container
         options_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -559,7 +576,47 @@ class MainWindow(Adw.ApplicationWindow):
             "Calibrar fuente… ya trae sus datos" % (
                 sum(1 for l in manifest.get("layers") or [] if l.get("text")),
                 len(fuentes)))
+        self.update_font_banner(manifest)
         return False
+
+    def update_font_banner(self, manifest):
+        """Cartel ✓/⚠ con el estado de calibración de las fuentes del diseño."""
+        st = font_status(manifest or {})
+        self._font_missing = [s for s in st if not s["calibrated"]]
+        self.font_banner.remove_css_class("font-ok")
+        self.font_banner.remove_css_class("font-warn")
+        if not st:
+            self.font_banner.set_visible(False)
+            return
+        def name(s):
+            return ("%s %s" % (s["family"], s.get("style") or "")).strip()
+        ok = [name(s) for s in st if s["calibrated"]]
+        missing = [name(s) for s in self._font_missing]
+        if not missing:
+            msg = ("✓ Todas las fuentes de este diseño ya están calibradas "
+                   "(%s). Listo para convertir." % ", ".join(ok))
+            self.font_banner.add_css_class("font-ok")
+            self.font_banner_btn.set_visible(False)
+        elif ok:
+            msg = ("⚠ Faltan calibrar: %s.\nYa calibradas: %s."
+                   % (", ".join(missing), ", ".join(ok)))
+            self.font_banner.add_css_class("font-warn")
+            self.font_banner_btn.set_label("Calibrar faltantes…")
+            self.font_banner_btn.set_visible(True)
+        else:
+            msg = ("⚠ Fuentes sin calibrar detectadas: %s. Conviene "
+                   "calibrarlas antes de convertir para que coincidan con "
+                   "FigCraft." % ", ".join(missing))
+            self.font_banner.add_css_class("font-warn")
+            self.font_banner_btn.set_label("Calibrar ahora…")
+            self.font_banner_btn.set_visible(True)
+        self.font_banner_label.set_text(msg)
+        self.font_banner.set_visible(True)
+
+    def on_calibrar_faltantes(self, _btn=None):
+        only = [(s["family"], s.get("style") or "Regular")
+                for s in self._font_missing]
+        self.manual_dialog(only=only)
 
     def on_browse_out_clicked(self, _btn):
         dialog = Gtk.FileDialog()
@@ -920,7 +977,7 @@ class MainWindow(Adw.ApplicationWindow):
         box.append(status)
         return box
 
-    def manual_dialog(self, it=None, status=None):
+    def manual_dialog(self, it=None, status=None, only=None):
         """Calibración manual: se ingresa el Size de Fusion y el px del diseño."""
         it = it or {}
         win = Gtk.Window(title="Calibración manual", modal=True,
@@ -950,7 +1007,8 @@ class MainWindow(Adw.ApplicationWindow):
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
         grid.set_hexpand(True)
         for c, t in enumerate(("Fuente", "Estilo", "px diseño",
-                               "Size (Fusion)", "Tracking", "Factor")):
+                               "Size (Fusion)", "Tracking", "Factor",
+                               "Estado")):
             lab = Gtk.Label(label=t)
             lab.add_css_class("opt-label")
             lab.set_halign(Gtk.Align.CENTER)
@@ -1004,10 +1062,15 @@ class MainWindow(Adw.ApplicationWindow):
                          else (float(pts[0][1]) if pts else 1.0))
             fac = Gtk.Label(label="")
             fac.add_css_class("dim-label")
+            ent = fontdb.lookup(fam0, style0) if fam0 else {}
+            okc = ent.get("source") in VERIFIED_SOURCES
+            badge = Gtk.Label(label="✓ Calibrada" if okc else "⚠ Sin calibrar")
+            badge.add_css_class("dim-label")
             delb = Gtk.Button(label="×")
             delb.set_tooltip_text("Quitar esta fuente")
             row_i = 1 + len(rows)
-            for c, w in enumerate((fam, sty, spx, ssz, tr, fac, delb)):
+            for c, w in enumerate((fam, sty, spx, ssz, tr, fac, badge,
+                                   delb)):
                 grid.attach(w, c, row_i, 1, 1)
             item = {"grid": grid, "row": row_i, "fam": fam, "sty": sty,
                     "px": spx, "size": ssz, "tr": tr, "fac": fac}
@@ -1018,7 +1081,7 @@ class MainWindow(Adw.ApplicationWindow):
             def remove(_b):
                 if item in rows:
                     rows.remove(item)
-                for w in (fam, sty, spx, ssz, tr, fac, delb):
+                for w in (fam, sty, spx, ssz, tr, fac, badge, delb):
                     grid.remove(w)
 
             delb.connect("clicked", remove)
@@ -1038,6 +1101,18 @@ class MainWindow(Adw.ApplicationWindow):
             fh = float((manifest.get("frame") or {}).get("height") or 0)
             ori.set_selected(1 if fh > fw else 0)
             pre = design_rows(manifest, frame_height=fh or None)
+        if only:
+            keys = {(f.casefold(), (s or "Regular").casefold())
+                    for f, s in only}
+            pre = [r for r in pre
+                   if (r["family"].casefold(),
+                       r["style"].casefold()) in keys]
+            have = {(r["family"].casefold(), r["style"].casefold())
+                    for r in pre}
+            for f, s in only:
+                if (f.casefold(), (s or "Regular").casefold()) not in have:
+                    pre.append({"family": f, "style": s or "Regular",
+                                "px": 100.0, "size": None, "tracking": None})
         if it.get("family"):
             key = (it["family"].casefold(), (it.get("style") or "").casefold())
             if not any((r["family"].casefold(),
@@ -1107,6 +1182,8 @@ class MainWindow(Adw.ApplicationWindow):
                 status.set_text("Calibrado a mano: " + ", ".join(done))
             if errs:
                 return
+            if self._last_manifest:
+                self.update_font_banner(self._last_manifest)
             GLib.timeout_add(900, close)
             GLib.timeout_add(1200, self.on_convert_clicked, None)
 
@@ -1205,6 +1282,18 @@ CSS = """
 @define-color dim_text_color #6a6d76;
 @define-color selected_bg_color #5a526e;
 
+.font-ok {
+    background: #e6f4ea;
+    border: 1px solid #8fd19e;
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+.font-warn {
+    background: #fff4e5;
+    border: 1px solid #e8b66b;
+    border-radius: 10px;
+    padding: 10px 12px;
+}
 .drop-zone {
     border: 2px dashed #c3b79e;
     border-radius: 16px;

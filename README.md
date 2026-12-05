@@ -310,6 +310,24 @@ hay que ajustar decimales si en Fusion no coincide. Sin diseño abierto muestra
 una fila de ejemplo. La tabla usa un `Gtk.Grid` único para encabezados y filas,
 así los títulos quedan siempre sobre su campo.
 
+### Estado de calibración al cargar el diseño
+
+Apenas elegís un archivo (antes de convertir), la app compara cada par
+**(familia, estilo)** del diseño contra la base del usuario y la base incluida, y
+muestra un banner sobre el formulario:
+
+- **Verde** — todas las fuentes tienen una calibración verificada (`measured-pair`,
+  `pair`, `pair-images`, `pango` o `manual`): «Todas las fuentes de este diseño ya
+  están calibradas. Listo para convertir.»
+- **Ámbar** — falta alguna: lista las que faltan (y las que ya están, si es
+  mixto). Las entradas `opentype-metrics` cuentan como **sin calibrar**: son una
+  estimación, no una medición.
+- El botón del banner abre «Calibración manual» con **sólo esas fuentes
+  precargadas** («Calibrar faltantes…» / «Calibrar ahora…»).
+
+Dentro del diálogo, cada fila lleva su insignia **✓ Calibrada** o **⚠ Sin
+calibrar**, y al guardar el banner se actualiza solo.
+
 ### Calibración por par (diseño ↔ Fusion)
 
 La forma corta de calibrar: hacés el mismo texto en FigCraft y en Fusion con la

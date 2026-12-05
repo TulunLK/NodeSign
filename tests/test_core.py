@@ -1421,3 +1421,67 @@ class DesignRowsTest(unittest.TestCase):
         self.assertAlmostEqual(row["size"],
                                _text_size(105, 1080, 1920, "Montserrat",
                                           "Black"), 6)
+
+
+class FontStatusTest(unittest.TestCase):
+    """Diagnóstico de calibración de las fuentes del diseño."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="d2f-status-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self._old = os.environ.get("D2F_FONTS_JSON")
+        os.environ["D2F_FONTS_JSON"] = os.path.join(self.tmp, "fonts.json")
+        fontdb.invalidate()
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        if self._old is None:
+            os.environ.pop("D2F_FONTS_JSON", None)
+        else:
+            os.environ["D2F_FONTS_JSON"] = self._old
+        fontdb.invalidate()
+
+    def _mixed(self, *specs):
+        layers = []
+        for k, (fam, st) in enumerate(specs):
+            layers.append({"name": "L%d" % k, "text": {
+                "content": "x", "font_family": fam, "font_style": st,
+                "font_size_px": 85}})
+        return {"frame": {"width": 1920.0, "height": 1080.0},
+                "layers": layers}
+
+    def test_todas_calibradas(self):
+        fontdb.save("FamUno", "Regular",
+                    {"size_scale": 1.1, "tracking": [[85, 1.0]],
+                     "source": "manual"})
+        fontdb.save("FamDos", "Bold",
+                    {"size_scale": 1.2, "tracking": [[85, 0.97]],
+                     "source": "measured-pair"})
+        st = CAL.font_status(self._mixed(("FamUno", "Regular"),
+                                         ("FamDos", "Bold")))
+        self.assertEqual([x["calibrated"] for x in st], [True, True])
+        self.assertEqual(st[0]["source"], "manual")
+        self.assertEqual(st[1]["source"], "measured-pair")
+
+    def test_ninguna_calibrada(self):
+        st = CAL.font_status(self._mixed(("FamiliaInventada", "Regular"),
+                                         ("OtraInventada", "Light")))
+        self.assertEqual([x["calibrated"] for x in st], [False, False])
+        self.assertTrue(all(x["source"] is None for x in st))
+
+    def test_mezcla_y_automatica_no_cuenta(self):
+        fontdb.save("FamUno", "Regular",
+                    {"size_scale": 1.1, "tracking": [[85, 1.0]],
+                     "source": "manual"})
+        fontdb.save("FamAuto", "Regular",
+                    {"size_scale": 1.1, "tracking": [[85, 1.0]],
+                     "source": "opentype-metrics"})
+        st = CAL.font_status(self._mixed(("FamUno", "Regular"),
+                                         ("FamAuto", "Regular"),
+                                         ("NuncaVista", "Thin")))
+        self.assertEqual([x["calibrated"] for x in st], [True, False, False])
+        self.assertEqual(st[1]["source"], "opentype-metrics")
+
+    def test_dedupe_por_familia_y_estilo(self):
+        m = self._mixed(("Repetida", "Bold"), ("Repetida", "Bold"))
+        self.assertEqual(len(CAL.font_status(m)), 1)
