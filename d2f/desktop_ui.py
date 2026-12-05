@@ -11,6 +11,7 @@ from gi.repository import Gtk, Adw, Gio, GLib, Gdk, GdkPixbuf
 
 import json
 import os
+import re
 import sys
 import threading
 import subprocess
@@ -26,6 +27,7 @@ try:
                         design_rows, save_fonts, save_manual,
                         save_pair, spec_for, write_calibration,
                         write_overlay_kit)
+    from .convert import run_cli
     from .mcp import MCP
     from .model import export_layer
     from . import fontdb
@@ -39,6 +41,7 @@ except ImportError:
                            calibrate_pair, font_status, measure, missing_fonts,
                            design_rows, save_fonts, save_manual, save_pair,
                            spec_for, write_calibration, write_overlay_kit)
+    from d2f.convert import run_cli
     from d2f.mcp import MCP
     from d2f.model import export_layer
     from d2f import fontdb
@@ -660,6 +663,72 @@ class MainWindow(Adw.ApplicationWindow):
         only = [(s["family"], s.get("style") or "Regular")
                 for s in self._font_missing]
         self.manual_dialog(only=only)
+
+    def on_export_kit(self, _btn=None):
+        """Exporta la referencia del diseño + un comp con los textos sin
+        calibrar superpuestos, para comparar en Fusion."""
+        if not self.current_file or not self._last_manifest:
+            self.design_hint.set_text("Cargá un diseño primero.")
+            self.design_hint.set_visible(True)
+            return
+        src = str(self.current_file)
+        man = self._last_manifest
+        only = [(s["family"], s.get("style") or "Regular")
+                for s in self._font_missing]
+
+        def start(folder):
+            if not folder:
+                return
+            self._last_calib_dir = folder
+            self.design_hint.set_text("Exportando la referencia del diseño…")
+            self.design_hint.set_visible(True)
+
+            def work():
+                tmp = None
+                try:
+                    tmp = tempfile.mkdtemp(prefix="d2f-kit-")
+                    run_cli("export", src, "--out", tmp,
+                            "--format", "png", "--scale", "1")
+                    pngs = sorted(Path(tmp).glob("*.png"))
+                    if not pngs:
+                        raise RuntimeError(
+                            "figcraft-cli no exportó ningún PNG")
+                    fname = (man.get("source") or {}).get("frame_name") or ""
+                    norm = lambda x: re.sub(r"[^\w]+", "", x).lower()
+                    pick = next(
+                        (p for p in pngs
+                         if norm(fname) and norm(fname) in norm(p.stem)),
+                        pngs[0])
+                    dest = os.path.join(folder, "referencia_calibracion.png")
+                    shutil.copyfile(pick, dest)
+                    comp = write_overlay_kit(man, dest, folder,
+                                             only=only or None)
+                    GLib.idle_add(self._kit_ready, comp, dest, folder, None)
+                except Exception as exc:  # noqa: BLE001
+                    GLib.idle_add(self._kit_ready, None, None, folder,
+                                  str(exc))
+                finally:
+                    if tmp:
+                        shutil.rmtree(tmp, ignore_errors=True)
+
+            threading.Thread(target=work, daemon=True).start()
+
+        self.select_folder_with_title(
+            "Elegir carpeta para el kit de calibración", start)
+
+    def _kit_ready(self, comp, png, folder, err):
+        if err:
+            self.design_hint.set_text("No se pudo exportar el kit: %s" % err)
+            self.design_hint.set_visible(True)
+            return
+        self.design_hint.set_text(
+            "Kit listo: %s · %s" % (png, comp))
+        self.design_hint.set_visible(True)
+        if folder and os.path.isdir(folder):
+            subprocess.Popen(["xdg-open", folder])
+        only = [(s["family"], s.get("style") or "Regular")
+                for s in self._font_missing]
+        self.manual_dialog(only=only or None)
 
     def on_browse_out_clicked(self, _btn):
         dialog = Gtk.FileDialog()

@@ -1549,3 +1549,12 @@ class OverlayKitTest(unittest.TestCase):
         self.assertIn('Background = Input {', text)
         self.assertIn('SourceOp = "Referencia"', text)
         self.assertIn('ActiveTool = "Referencia"', text)
+
+
+class KitHandlersTest(unittest.TestCase):
+    """La app conecta el botón del kit: los handlers deben existir."""
+
+    def test_mainwindow_tiene_handlers_del_kit(self):
+        from d2f.desktop_ui import MainWindow
+        self.assertTrue(hasattr(MainWindow, "on_export_kit"))
+        self.assertTrue(hasattr(MainWindow, "_kit_ready"))
