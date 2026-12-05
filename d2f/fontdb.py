@@ -87,10 +87,8 @@ def _fix_auto_tracking(data):
             if ent.get("tracking_version") == 1:
                 continue
             pts = ent.get("tracking")
-            if not pts:
-                value, px = AUTO_TRACKING, [100.0]
-            else:
-                value, px = _auto_value(fam, sty), [float(p[0]) for p in pts]
+            value = _auto_value(fam, sty)
+            px = [float(p[0]) for p in pts] if pts else [100.0]
             if pts and all(abs(float(p[1]) - value) < 1e-9 for p in pts):
                 continue
             ent["tracking"] = [[x, value] for x in px]

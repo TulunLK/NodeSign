@@ -205,6 +205,24 @@ if __name__ == "__main__":
 class AutoTrackingTest(unittest.TestCase):
     """CharacterSpacing automático por estilo, desde las métricas del binario."""
 
+    def test_entrada_automatica_sin_tracking_toma_el_del_estilo(self):
+        """Una entrada vieja sin `tracking` no debe quedar en 0,967 a ciegas."""
+        import tempfile, json as _json, os as _os
+        d = tempfile.mkdtemp(prefix="d2f-sin-track-")
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        path = _os.path.join(d, "fonts.json")
+        _json.dump({"version": 2, "fonts": {"Montserrat": {"Black": {
+            "size_scale": 1.16, "source": "opentype-metrics"}}}},
+            open(path, "w"))
+        old = _os.environ.get("D2F_FONTS_JSON")
+        _os.environ["D2F_FONTS_JSON"] = path
+        self.addCleanup(lambda: _os.environ.__setitem__("D2F_FONTS_JSON", old)
+                        if old is not None else _os.environ.pop("D2F_FONTS_JSON", None))
+        from d2f import fontdb
+        fontdb.invalidate()
+        ent = fontdb.lookup("Montserrat", "Black")
+        self.assertAlmostEqual(ent["tracking"][0][1], 0.9768, places=4)
+
     def _write(self, data):
         d = tempfile.mkdtemp(prefix="d2f-trk-")
         self.addCleanup(__import__("shutil").rmtree, d, True)
