@@ -1127,6 +1127,18 @@ class CalibCompTest(unittest.TestCase):
         self.assertEqual(sorted({r["px"] for r in info["rows"]}),
                          [10.0, 35.0, 85.0, 175.0, 300.0])
 
+    def test_comp_en_la_carpeta_elegida(self):
+        from d2f.calib import write_calibration
+        with tempfile.TemporaryDirectory() as d:
+            elegida = os.path.join(d, "mi", "carpeta")
+            comp, meta = write_calibration([("Roboto", "Thin")], elegida)[0]
+            self.assertEqual(os.path.dirname(comp), elegida)
+            self.assertEqual(os.path.dirname(meta), elegida)
+            self.assertTrue(os.path.basename(comp).startswith(
+                "calibracion_Roboto_Thin"))
+            self.assertTrue(os.path.exists(comp))
+            self.assertTrue(os.path.exists(meta))
+
 
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):

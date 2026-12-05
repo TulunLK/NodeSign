@@ -420,7 +420,13 @@ descriptivo junto a su `.json`) con **5 filas** por fuente, una por cada
 `CALIBRATION_SIZES` (10, 35, 85, 175 y 300 px), todas con `CharacterSpacing` 1,0; la muestra se acorta a 175/300 px para que entre en 1920 (`AMANDA CARTER` y
 `AGJY`). El `Size` va crudo (`px / 1080`, sin el factor 1,21) para deducir el factor
 real y las bandas de medición se calculan por fila para no solaparse.
-Abrí el comp en Resolve, exportá un frame PNG 1920×1080 y corré:
+En la app GTK4, el botón **«Generar .comp de prueba»** abre primero un diálogo
+para elegir la carpeta de destino (recuerda la última usada en la sesión), genera
+el comp y el `.json` con la fuente y el estilo de esa fila, y muestra la ruta
+completa con un botón **«Abrir carpeta»** (`xdg-open`). La UI web no expone
+calibración, así que ese flujo es sólo de escritorio.
+
+En consola, abrí el comp en Resolve, exportá un frame PNG 1920×1080 y corré:
 
 ```bash
 design2fusion --measure-calibration ~/Descargas/calibracion_0001.png --write-fonts

@@ -313,6 +313,8 @@ class MainWindow(Adw.ApplicationWindow):
         # Variables de estado
         self.current_file = None
         self.converting = False
+        # última carpeta usada para generar comps de calibración (sesión)
+        self._last_calib_dir = None
 
         # Layout principal
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -514,6 +516,27 @@ class MainWindow(Adw.ApplicationWindow):
         dialog = Gtk.FileDialog()
         dialog.set_title("Seleccionar carpeta de salida")
         dialog.select_folder(self, None, self.on_folder_selected)
+
+    def select_calib_folder(self, callback):
+        """Pide la carpeta donde guardar el .comp de calibración."""
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Elegir carpeta para guardar el .comp de calibración")
+        if self._last_calib_dir and os.path.isdir(self._last_calib_dir):
+            dialog.set_initial_folder(
+                Gio.File.new_for_path(self._last_calib_dir))
+
+        def picked(d, r):
+            try:
+                folder = d.select_folder_finish(r)
+            except Exception:  # cancelado: no hacemos nada
+                return
+            if folder:
+                path = folder.get_path()
+                if path:
+                    self._last_calib_dir = path
+                    callback(path)
+
+        dialog.select_folder(self, None, picked)
 
     def on_folder_selected(self, dialog, result):
         try:
@@ -744,31 +767,42 @@ class MainWindow(Adw.ApplicationWindow):
                               "y guarda el factor automáticamente")
 
         def on_gen(_b):
-            import re
-            gen.set_sensitive(False)
-            status.set_text("Generando comp de calibración…")
-            slug = re.sub(r"[^\w]+", "_",
-                          ("%s_%s" % (it["family"], it.get("style") or "")))
-            outdir = os.path.expanduser(
-                "~/.cache/design2fusion/calibracion/%s" % slug)
-
-            def work():
-                try:
-                    pairs = write_calibration(
-                        spec_for(it["family"], it.get("style")), outdir)
-                    GLib.idle_add(done, pairs[0][0], None)
-                except Exception as e:  # noqa: BLE001
-                    GLib.idle_add(done, None, str(e))
-
-            def done(path, err):
-                gen.set_sensitive(True)
-                if err:
-                    status.set_text("Error: %s" % err)
+            def start(folder):
+                if not folder:
                     return
-                status.set_text("Comp listo: %s · abrilo en Resolve y exportá "
-                                "un PNG 1920x1080" % path)
+                self._last_calib_dir = folder
+                gen.set_sensitive(False)
+                status.set_text("Generando comp de calibración en %s…" % folder)
 
-            threading.Thread(target=work, daemon=True).start()
+                def work():
+                    try:
+                        pairs = write_calibration(
+                            spec_for(it["family"], it.get("style")), folder)
+                        GLib.idle_add(done, pairs[0][0], None)
+                    except Exception as e:  # noqa: BLE001
+                        GLib.idle_add(done, None, str(e))
+
+                def done(path, err):
+                    gen.set_sensitive(True)
+                    if err:
+                        status.set_text("Error: %s" % err)
+                        return
+                    status.set_text("Comp listo: %s · abrilo en Resolve y "
+                                    "exportá un PNG 1920x1080" % path)
+                    open_btn.set_visible(True)
+
+                threading.Thread(target=work, daemon=True).start()
+
+            self.select_calib_folder(start)
+
+        def on_open_folder(_b):
+            folder = self._last_calib_dir
+            if folder and os.path.isdir(folder):
+                subprocess.Popen(["xdg-open", folder])
+
+        open_btn = Gtk.Button(label="Abrir carpeta")
+        open_btn.set_visible(False)
+        open_btn.set_tooltip_text("Abrir la carpeta donde quedó el .comp")
 
         def on_meas(_b):
             dialog = Gtk.FileDialog()
@@ -818,6 +852,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         gen.connect("clicked", on_gen)
         meas.connect("clicked", on_meas)
+        open_btn.connect("clicked", on_open_folder)
 
         pick.connect("clicked", on_pick)
         go.connect("clicked", on_cal)
@@ -830,6 +865,7 @@ class MainWindow(Adw.ApplicationWindow):
         row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row2.append(gen)
         row2.append(meas)
+        row2.append(open_btn)
         box.append(row2)
         box.append(status)
         return box
