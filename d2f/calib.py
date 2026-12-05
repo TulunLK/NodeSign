@@ -15,7 +15,8 @@ import os
 import re
 
 from . import fontdb, fonts
-from .comp import _text_size, lua_q, text_tracking, tool_block
+from .comp import (_text_size, lua_q, text_tracking, textplus_block,
+                   tool_block)
 
 SAMPLE = "AMANDA CARTER Agjy"
 SIZES = tuple(getattr(fonts, "CALIBRATION_SIZES", (40.0, 105.0)))
@@ -693,3 +694,57 @@ def analyze_design(src, frame=None, page=None, scale=1.0):
                  write_roots=(tmp,)) as m:
             manifest, _warnings = build_manifest(m, path, fr, tmp, scale=scale)
         return manifest
+
+
+def write_overlay_kit(manifest, png_path, outdir, only=None):
+    """Comp de calibración: la referencia del diseño debajo y, encima, sólo
+    los textos cuyas fuentes/estilos no están calibradas.
+
+    `only` es una lista de (familia, estilo); si no se pasa, se usa
+    `font_status(manifest)` para quedarse con los pares sin calibrar.
+    Devuelve la ruta del `.comp` escrito.
+    """
+    fw = float(manifest["frame"]["width"])
+    fh = float(manifest["frame"]["height"])
+    fname = manifest["source"].get("frame_name") or "frame"
+    safe = re.sub(r"[^\w\-]+", "_", fname) or "frame"
+
+    if only is None:
+        only = [(s["family"], s["style"]) for s in font_status(manifest)
+                if not s["calibrated"]]
+    wanted = {(f.casefold(), (st or "").casefold()) for f, st in only}
+
+    os.makedirs(outdir, exist_ok=True)
+    tools = [tool_block("Referencia", "Loader", {
+        "Filename": lua_q(os.path.abspath(png_path)),
+        "FormatID": lua_q("PNGFormat"),
+        "MissingFrames": lua_q("Next Frames"),
+    }, pos=(-160, 0))]
+    last = "Referencia"
+    n = 0
+    for lay in manifest.get("layers") or []:
+        t = lay.get("text")
+        if not t:
+            continue
+        key = ((t.get("font_family") or "").casefold(),
+               (t.get("font_style") or "").casefold())
+        if key not in wanted:
+            continue
+        n += 1
+        name = re.sub(r"[^\w]+", "_", "Texto%d_%s" % (n, t.get("font_family") or ""))
+        name = name.strip("_") or ("Texto%d" % n)
+        tools.append(textplus_block(lay, fw, fh, name, pos=(0, n * 110)))
+        merge = name + "Merge"
+        tools.append(tool_block(merge, "Merge", {"Blend": 0.6}, conns={
+            "Background": (last, "Output"),
+            "Foreground": (name, "Output"),
+        }, pos=(200, n * 110)))
+        last = merge
+
+    comp = ("{\n\tTools = ordered() {\n"
+            + "\n".join(tools)
+            + "\n\t},\n\tActiveTool = \"%s\"\n}\n" % "Referencia")
+    path = os.path.join(outdir, "calibracion_%s.comp" % safe)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(comp)
+    return path

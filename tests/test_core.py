@@ -1514,3 +1514,38 @@ class CssTest(unittest.TestCase):
             provider.load_from_string(CSS)
         except AttributeError:
             provider.load_from_data(CSS.encode())
+
+
+class OverlayKitTest(unittest.TestCase):
+    """Kit de calibración: referencia + sólo los textos sin calibrar."""
+
+    def _manifest(self):
+        def layer(name, fam, style, px):
+            return {"name": name, "center_x": 400.0, "center_y": 300.0,
+                    "rotation_deg": 0, "z": 0, "opacity": 1,
+                    "width": 200.0, "height": 40.0, "figma_type": "TEXT",
+                    "blend_mode": "normal", "png_rect": {},
+                    "text": {"content": name, "font_family": fam,
+                             "font_style": style, "font_size_px": px,
+                             "color": "#FFFFFF@100%"}}
+        return {"source": {"frame_name": "Kit Demo", "frame_id": "0:1"},
+                "frame": {"width": 1920.0, "height": 1080.0},
+                "layers": [layer("UNO", "SinCal", "Regular", 85.0),
+                           layer("DOS", "Otra", "Bold", 40.0)]}
+
+    def test_comp_filtra_y_enlaza_referencia(self):
+        from d2f.calib import write_overlay_kit
+        m = self._manifest()
+        with tempfile.TemporaryDirectory() as d:
+            png = os.path.join(d, "referencia_calibracion.png")
+            open(png, "wb").close()
+            comp = write_overlay_kit(m, png, d, only=[("SinCal", "Regular")])
+            self.assertTrue(comp.endswith("calibracion_Kit_Demo.comp"))
+            text = open(comp, encoding="utf-8").read()
+        self.assertTrue(balanced(text))
+        self.assertIn('Filename = Input { Value = "%s" }' % os.path.abspath(png), text)
+        self.assertIn('Font = Input { Value = "SinCal" }', text)
+        self.assertNotIn('"Otra"', text)
+        self.assertIn('Background = Input {', text)
+        self.assertIn('SourceOp = "Referencia"', text)
+        self.assertIn('ActiveTool = "Referencia"', text)

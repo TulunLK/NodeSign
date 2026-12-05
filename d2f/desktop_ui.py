@@ -24,7 +24,10 @@ try:
     from .calib import (VERIFIED_SOURCES, analyze_design, auto_fonts,
                         calibrate_pair, font_status, measure, missing_fonts,
                         design_rows, save_fonts, save_manual,
-                        save_pair, spec_for, write_calibration)
+                        save_pair, spec_for, write_calibration,
+                        write_overlay_kit)
+    from .mcp import MCP
+    from .model import export_layer
     from . import fontdb
     from .cli import convert, effect_choices
     from .comp import available_presets
@@ -35,7 +38,9 @@ except ImportError:
     from d2f.calib import (VERIFIED_SOURCES, analyze_design, auto_fonts,
                            calibrate_pair, font_status, measure, missing_fonts,
                            design_rows, save_fonts, save_manual, save_pair,
-                           spec_for, write_calibration)
+                           spec_for, write_calibration, write_overlay_kit)
+    from d2f.mcp import MCP
+    from d2f.model import export_layer
     from d2f import fontdb
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
@@ -412,6 +417,13 @@ class MainWindow(Adw.ApplicationWindow):
         self.font_banner_btn.connect("clicked", self.on_calibrar_faltantes)
         self.font_banner.append(self.font_banner_label)
         self.font_banner.append(self.font_banner_btn)
+        self.kit_btn = Gtk.Button(label="Exportar kit de calibración…")
+        self.kit_btn.set_visible(False)
+        self.kit_btn.set_tooltip_text(
+            "Exporta la referencia del diseño y un comp con tus textos "
+            "superpuestos para comparar en Fusion")
+        self.kit_btn.connect("clicked", self.on_export_kit)
+        self.font_banner.append(self.kit_btn)
         content.append(self.font_banner)
         self._font_missing = []
 
@@ -625,12 +637,14 @@ class MainWindow(Adw.ApplicationWindow):
                    "(%s). Listo para convertir." % ", ".join(ok))
             self.font_banner.add_css_class("font-ok")
             self.font_banner_btn.set_visible(False)
+            self.kit_btn.set_visible(False)
         elif ok:
             msg = ("⚠ Faltan calibrar: %s.\nYa calibradas: %s."
                    % (", ".join(missing), ", ".join(ok)))
             self.font_banner.add_css_class("font-warn")
             self.font_banner_btn.set_label("Calibrar faltantes…")
             self.font_banner_btn.set_visible(True)
+            self.kit_btn.set_visible(True)
         else:
             msg = ("⚠ Fuentes sin calibrar detectadas: %s. Conviene "
                    "calibrarlas antes de convertir para que coincidan con "
@@ -638,6 +652,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.font_banner.add_css_class("font-warn")
             self.font_banner_btn.set_label("Calibrar ahora…")
             self.font_banner_btn.set_visible(True)
+            self.kit_btn.set_visible(True)
         self.font_banner_label.set_text(msg)
         self.font_banner.set_visible(True)
 
@@ -653,8 +668,12 @@ class MainWindow(Adw.ApplicationWindow):
 
     def select_calib_folder(self, callback):
         """Pide la carpeta donde guardar el .comp de calibración."""
+        self.select_folder_with_title(
+            "Elegir carpeta para guardar el .comp de calibración", callback)
+
+    def select_folder_with_title(self, title, callback):
         dialog = Gtk.FileDialog()
-        dialog.set_title("Elegir carpeta para guardar el .comp de calibración")
+        dialog.set_title(title)
         if self._last_calib_dir and os.path.isdir(self._last_calib_dir):
             dialog.set_initial_folder(
                 Gio.File.new_for_path(self._last_calib_dir))
