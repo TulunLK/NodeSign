@@ -1098,6 +1098,55 @@ class PairImagesTest(unittest.TestCase):
             self.assertEqual(res["measured"]["fusion_size_in_comp"], 0.092929)
 
 
+class AnalyzeDesignTest(unittest.TestCase):
+    """Al elegir un diseño se analiza para precargar Calibración manual."""
+
+    def test_analyze_design_devuelve_manifest_sin_comp(self):
+        from unittest import mock
+        import d2f.calib as C
+        import d2f.convert as CV
+        import d2f.model as MD
+        import d2f.mcp as MC
+        manifest = {
+            "frame": {"width": 1920.0, "height": 1080.0},
+            "layers": [{"name": "T", "center_x": 10.0, "center_y": 10.0,
+                        "rotation_deg": 0,
+                        "text": {"content": "HOLA", "font_family": "Roboto",
+                                 "font_style": "Black",
+                                 "font_size_px": 85.0, "color": "#FFF"}}],
+        }
+        seen = {}
+
+        class FakeMCP:
+            def __init__(self, **kw):
+                seen.update(kw)
+
+            def __enter__(self):
+                return None
+
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch.object(CV, "normalize",
+                               lambda src, tmp: (os.path.join(tmp, "d.figcraft"),
+                                                 "F")), \
+             mock.patch.object(CV, "info", lambda p: {"pages": []}), \
+             mock.patch.object(CV, "pick_frame",
+                               lambda meta, **kw: {"id": "1", "name": "F",
+                                                   "width": 1920.0,
+                                                   "height": 1080.0}), \
+             mock.patch.object(MD, "build_manifest",
+                               lambda m, p, fr, outdir, scale=1.0:
+                               (manifest, [])), \
+             mock.patch.object(MC, "MCP", FakeMCP):
+            res = C.analyze_design("d.figcraft")
+        self.assertEqual(res["layers"][0]["text"]["font_family"], "Roboto")
+        self.assertIn("read_roots", seen)
+        self.assertIn("write_roots", seen)
+        self.assertTrue(seen["read_roots"][1].startswith(
+            os.path.expanduser("~")) or os.path.isabs(seen["read_roots"][1]))
+
+
 class CalibCompTest(unittest.TestCase):
     """El comp de prueba debe ser de la fuente de la fila, no del ejemplo."""
 

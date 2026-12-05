@@ -636,3 +636,27 @@ def design_rows(manifest, frame_height=None):
             "layer": lay.get("name"),
         })
     return out
+
+
+def analyze_design(src, frame=None, page=None, scale=1.0):
+    """Manifest de un diseño sin generar comp ni kit.
+
+    Lo usa la app al elegir un archivo para precargar «Calibración manual»
+    con las fuentes y tamaños reales del diseño. Exporta las capas a una
+    carpeta temporal que se descarta al terminar (sólo interesa el texto).
+    """
+    import tempfile
+    from .convert import info, normalize, pick_frame
+    from .mcp import MCP
+    from .model import build_manifest
+
+    with tempfile.TemporaryDirectory(prefix="d2f-analyze-") as tmp:
+        path, _label = normalize(src, tmp)
+        meta = info(path)
+        fid = str(frame) if frame and str(frame).isdigit() else None
+        fr = pick_frame(meta, name=None if fid else frame, frame_id=fid,
+                        page=page)
+        with MCP(read_roots=(os.path.dirname(os.path.abspath(path)), tmp),
+                 write_roots=(tmp,)) as m:
+            manifest, _warnings = build_manifest(m, path, fr, tmp, scale=scale)
+        return manifest

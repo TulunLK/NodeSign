@@ -21,7 +21,8 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (auto_fonts, calibrate_pair, measure, missing_fonts,
+    from .calib import (analyze_design, auto_fonts, calibrate_pair, measure,
+                        missing_fonts,
                     design_rows, save_fonts, save_manual,
                     save_pair, spec_for, write_calibration)
     from . import fontdb
@@ -31,7 +32,7 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (auto_fonts, calibrate_pair, measure,
+    from d2f.calib import (analyze_design, auto_fonts, calibrate_pair, measure,
                        missing_fonts, design_rows, save_fonts, save_manual, save_pair,
                        spec_for, write_calibration)
     from d2f import fontdb
@@ -391,6 +392,12 @@ class MainWindow(Adw.ApplicationWindow):
         path_box.append(self.path_entry)
         content.append(path_box)
 
+        self.design_hint = Gtk.Label(label="")
+        self.design_hint.add_css_class("dim-label")
+        self.design_hint.set_halign(Gtk.Align.START)
+        self.design_hint.set_visible(False)
+        content.append(self.design_hint)
+
         # Options
         # Options container
         options_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -513,6 +520,46 @@ class MainWindow(Adw.ApplicationWindow):
     def on_file_selected(self, path: str):
         self.current_file = path
         self.path_entry.set_text(path)
+        self.analyze_design_async(path)
+
+    # --- análisis del diseño al elegirlo (precarga de Calibración manual) ---
+    def analyze_design_async(self, path):
+        ext = os.path.splitext(path or "")[1].lower()
+        if ext not in (".figcraft", ".penpot", ".fig", ".json", ".zip"):
+            return
+        self.design_hint.set_text("Analizando el diseño…")
+        self.design_hint.set_visible(True)
+
+        def work():
+            try:
+                manifest = analyze_design(path)
+            except Exception as e:  # no romper la app por un archivo raro
+                GLib.idle_add(self._design_ready, path, None, str(e))
+                return
+            GLib.idle_add(self._design_ready, path, manifest, None)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _design_ready(self, path, manifest, error=None):
+        if path != self.current_file:
+            return False  # el usuario ya eligió otro archivo
+        if error:
+            self.design_hint.set_text("No se pudo analizar: %s" % error)
+            return False
+        self._last_manifest = manifest
+        fuentes = []
+        for lay in manifest.get("layers") or []:
+            t = lay.get("text") or {}
+            if t.get("font_family"):
+                par = (t["font_family"], t.get("font_style") or "Regular")
+                if par not in fuentes:
+                    fuentes.append(par)
+        self.design_hint.set_text(
+            "Diseño analizado: %d texto(s), %d fuente(s) — "
+            "Calibrar fuente… ya trae sus datos" % (
+                sum(1 for l in manifest.get("layers") or [] if l.get("text")),
+                len(fuentes)))
+        return False
 
     def on_browse_out_clicked(self, _btn):
         dialog = Gtk.FileDialog()
