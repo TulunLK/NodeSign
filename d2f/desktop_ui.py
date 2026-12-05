@@ -534,6 +534,34 @@ class MainWindow(Adw.ApplicationWindow):
         self.spinner.set_visible(False)
         btn_box.append(self.spinner)
 
+        # Claro/oscuro en vivo: el banner, las insignias y la zona de arrastre
+        # usan pares de color explícitos por modo.
+        self._badges = []
+        try:
+            self._style_manager = Adw.StyleManager.get_default()
+            self._style_manager.connect("notify::dark",
+                                        lambda *_: self.apply_theme())
+            self.apply_theme()
+        except Exception:
+            self._style_manager = None
+
+    def apply_theme(self):
+        dark = bool(self._style_manager and self._style_manager.get_dark())
+        for w in (getattr(self, "drop_zone", None),
+                  getattr(self, "font_banner", None)):
+            if w is None:
+                continue
+            if dark:
+                w.add_css_class("dark")
+            else:
+                w.remove_css_class("dark")
+        for lbl, okc in getattr(self, "_badges", []):
+            for c in ("badge-ok", "badge-warn", "dark", "dim-label"):
+                lbl.remove_css_class(c)
+            lbl.add_css_class("badge-ok" if okc else "badge-warn")
+            if dark:
+                lbl.add_css_class("dark")
+
     def on_file_selected(self, path: str):
         self.current_file = path
         self.path_entry.set_text(path)
@@ -1065,7 +1093,12 @@ class MainWindow(Adw.ApplicationWindow):
             ent = fontdb.lookup(fam0, style0) if fam0 else {}
             okc = ent.get("source") in VERIFIED_SOURCES
             badge = Gtk.Label(label="✓ Calibrada" if okc else "⚠ Sin calibrar")
-            badge.add_css_class("dim-label")
+            badge.add_css_class("badge-ok" if okc else "badge-warn")
+            if self._style_manager and self._style_manager.get_dark():
+                badge.add_css_class("dark")
+            if not hasattr(self, "_badges"):
+                self._badges = []
+            self._badges.append((badge, okc))
             delb = Gtk.Button(label="×")
             delb.set_tooltip_text("Quitar esta fuente")
             row_i = 1 + len(rows)
@@ -1283,38 +1316,103 @@ CSS = """
 @define-color selected_bg_color #5a526e;
 
 .font-ok {
-    background: #e6f4ea;
-    border: 1px solid #8fd19e;
+    background-color: rgba(22, 163, 74, 0.16);
+    border: 1px solid #16a34a;
     border-radius: 10px;
     padding: 10px 12px;
+    color: #14532d;
 }
+.font-ok label { color: #14532d; }
+.font-ok.dark {
+    background-color: rgba(22, 163, 74, 0.30);
+    color: #bbf7d0;
+}
+.font-ok.dark label { color: #bbf7d0; }
+.font-ok button {
+    background-color: transparent;
+    border: 1px solid #14532d;
+    border-radius: 6px;
+    padding: 4px 10px;
+    color: #14532d;
+}
+.font-ok.dark button { border-color: #bbf7d0; color: #bbf7d0; }
+
 .font-warn {
-    background: #fff4e5;
-    border: 1px solid #e8b66b;
+    background-color: rgba(217, 119, 6, 0.20);
+    border: 1px solid #d97706;
     border-radius: 10px;
     padding: 10px 12px;
+    color: #78350f;
 }
+.font-warn label { color: #78350f; }
+.font-warn.dark {
+    background-color: rgba(217, 119, 6, 0.32);
+    color: #fde68a;
+}
+.font-warn.dark label { color: #fde68a; }
+.font-warn button {
+    background-color: transparent;
+    border: 1px solid #78350f;
+    border-radius: 6px;
+    padding: 4px 10px;
+    color: #78350f;
+}
+.font-warn.dark button { border-color: #fde68a; color: #fde68a; }
+
+.badge-ok {
+    background-color: rgba(22, 163, 74, 0.16);
+    color: #14532d;
+    border-radius: 6px;
+    padding: 1px 8px;
+}
+.badge-ok.dark { background-color: rgba(22, 163, 74, 0.30); color: #bbf7d0; }
+.badge-warn {
+    background-color: rgba(217, 119, 6, 0.20);
+    color: #78350f;
+    border-radius: 6px;
+    padding: 1px 8px;
+}
+.badge-warn.dark { background-color: rgba(217, 119, 6, 0.32); color: #fde68a; }
 .drop-zone {
     border: 2px dashed #c3b79e;
     border-radius: 16px;
-    background: #f6f5f4;
+    background-color: #f6f5f4;
+    color: #2e3436;
     padding: 48px 24px;
     min-width: 400px;
     min-height: 200px;
 }
+.drop-zone label { color: #2e3436; }
+.drop-zone.dark {
+    background-color: #2a2b2f;
+    border-color: #5b5f66;
+    color: #f2f2f2;
+}
+.drop-zone.dark label { color: #f2f2f2; }
 .drop-zone:hover {
     border-color: #4a90d9;
-    background: linear-gradient(180deg, #f0efe9 0%, #f6f5f4 100%);
+    background-color: #f0efe9;
 }
+.drop-zone.dark:hover { background-color: #34363b; }
 .drop-zone.drag-active {
     border-color: #4a90d9;
-    background: linear-gradient(180deg, #e8e7e3 0%, #f6f5f4 100%);
+    background-color: #e8e7e3;
 }
+.drop-zone.dark.drag-active { background-color: #3d3f45; }
 .drop-icon { font-size: 48px; margin-bottom: 12px; }
 .drop-title { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
-.drop-hint { color: #6a6d76; font-size: 13px; }
-.drop-formats { margin-top: 16px; font-size: 12px; color: #6a6d76; }
-.drop-formats tt { background: #ffffff; padding: 2px 6px; border-radius: 4px; margin: 0 2px; }
+.drop-hint { font-size: 13px; }
+.drop-formats { margin-top: 16px; font-size: 12px; }
+.drop-zone .drop-hint, .drop-zone .drop-formats { color: #5f646c; }
+.drop-zone.dark .drop-hint, .drop-zone.dark .drop-formats { color: #b9bdc4; }
+.drop-formats tt {
+    background-color: #ffffff;
+    color: #2e3436;
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin: 0 2px;
+}
+.drop-zone.dark .drop-formats tt { background-color: #3a3c42; color: #f2f2f2; }
 
 .or-divider {
     margin: 24px 0;

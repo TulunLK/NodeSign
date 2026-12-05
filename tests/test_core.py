@@ -1485,3 +1485,32 @@ class FontStatusTest(unittest.TestCase):
     def test_dedupe_por_familia_y_estilo(self):
         m = self._mixed(("Repetida", "Bold"), ("Repetida", "Bold"))
         self.assertEqual(len(CAL.font_status(m)), 1)
+
+
+class CssTest(unittest.TestCase):
+    """El CSS del banner debe fijar fondo Y color, y parsear en GTK4."""
+
+    def test_css_contraste_explicito(self):
+        try:
+            from d2f.desktop_ui import CSS
+        except Exception as e:  # sin GTK/Adw en el entorno
+            self.skipTest("UI no importable: %s" % e)
+        for frag in (".font-ok label", ".font-warn label",
+                     ".font-ok.dark label", ".font-warn.dark label",
+                     ".drop-zone label", ".drop-zone.dark label",
+                     ".badge-ok", ".badge-warn"):
+            self.assertIn(frag, CSS)
+
+    def test_css_parsea_en_gtk4(self):
+        try:
+            import gi
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+            from d2f.desktop_ui import CSS
+        except Exception as e:
+            self.skipTest("GTK4 no disponible: %s" % e)
+        provider = Gtk.CssProvider()
+        try:
+            provider.load_from_string(CSS)
+        except AttributeError:
+            provider.load_from_data(CSS.encode())
