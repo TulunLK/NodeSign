@@ -346,9 +346,12 @@ la variable `D2F_FONTS_JSON`) usa el esquema v2, por **familia → estilo**:
 - Prioridad al buscar: **usuario → base medida incluida → métricas OpenType
   automáticas → factor por defecto (1,21)**.
   La base incluida (`d2f/data/fonts_predefinidos.json`) sólo trae lo medido en
-  Resolve 21: Inter Regular 1,17, Montserrat Black 1,16 y Roboto Regular
-  (1,1719, `CharacterSpacing` 0,967), con `"source": "measured-pair"`. No se
-  inventan valores.
+  Resolve 21: Inter Regular 1,17, Montserrat Black 1,16, Roboto Regular
+  (1,1719, `CharacterSpacing` 0,967) y **Roboto Thin** (1,1719, cs **0,968**),
+  con `"source": "measured-pair"`. No se inventan valores.
+  Los pesos finos no bajan del piso: `CharacterSpacing` nunca queda por debajo
+  de 0,967 (Thin/Light medidos en 0,968; Regular en 0,967) y sólo sube hacia
+  los pesos Black (`Montserrat Black` 0,9768).
 - **Automático**: para una familia/estilo que no está en ninguna base, el
   generador lee el archivo de la fuente instalada (`.ttf/.otf/.ttc`) y calcula
   `(ascender − descender) / unitsPerEm` desde las tablas `hhea`/`OS/2` con
@@ -357,9 +360,10 @@ la variable `D2F_FONTS_JSON`) usa el esquema v2, por **familia → estilo**:
   `auto: Familia Estilo (métricas OpenType)`, sin bloquear la conversión.
   Es una **estimación** (~4–5 % por encima del valor medido con renders): sirve
   para no arrancar del 1,21 genérico, no para reemplazar la calibración por par.
-  Estas entradas se emiten con `CharacterSpacing = 0.967`
-  (`fontdb.AUTO_TRACKING`, medido con Roboto Regular en Resolve 21); si una
-  entrada automática guardada trae otro tracking, se corrige sola al leerla.
+  Estas entradas emiten una curva de `CharacterSpacing` con piso 0,967: en
+  pesos finos no baja de ahí (Roboto Thin medido 0,968) y sube hacia 0,977 en
+  los Black. Si una entrada automática guardada viola el piso, se corrige sola
+  al leerla (`tracking_version` 3).
   Las entradas `manual`, `pair`, `pair-images` y las medidas nunca se tocan.
   Se sobrescribe con `--calibrate-pair`, `--calibrate-font` o el ajuste Manual.
   Desactivable con `D2F_NO_AUTO_FONTS=1`.

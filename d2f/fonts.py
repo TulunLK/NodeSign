@@ -34,6 +34,17 @@ TRACKING_MIN, TRACKING_MAX = 0.945, 0.995
 TRACKING_FALLBACK = 0.967
 
 
+# El tracking no baja de 0,967 en pesos finos (medido: Roboto Thin 0,968 en
+# Resolve 21); sólo sube hacia los pesos Black. La base se ancla en Regular.
+TRACKING_FLOOR = 0.967
+TRACKING_CEIL = 0.985
+
+
+def _base_tracking(density, anchors):
+    """Base del tracking a 85 px: piso 0,967 y techo 0,985."""
+    return min(TRACKING_CEIL, max(TRACKING_FLOOR, _linear(density, anchors)))
+
+
 def _linear(density, anchors):
     (x1, y1), (x2, y2) = anchors
     if x1 == x2:
@@ -357,12 +368,12 @@ def _pango_tracking_curve(family, style, advance_em, base):
     for px in CALIBRATION_SIZES:
         r = widths[px] / (advance_em * px)
         t = base * r / mid
-        out.append([px, round(min(max(t, 0.9), 1.1), 4)])
+        out.append([px, round(min(max(t, TRACKING_FLOOR), 1.1), 4)])
     return out
 
 
 def _fallback_curve(base):
-    return [[px, round(min(max(base + off, 0.9), 1.1), 4)]
+    return [[px, round(min(max(base + off, TRACKING_FLOOR), 1.1), 4)]
             for px, off in _CURVE_OFFSETS]
 
 
@@ -382,16 +393,16 @@ def compute_auto_tracking(font_path, family=None, style=None):
     base = None
     xavg = m.get("xavg_char_width")
     if xavg and upem:
-        base = _linear(xavg / float(upem), _TRACK_XAVG)
+        base = _base_tracking(xavg / float(upem), _TRACK_XAVG)
     elif adv:
-        base = _linear(adv / len(REF_TEXT), _TRACK_ADV)
+        base = _base_tracking(adv / len(REF_TEXT), _TRACK_ADV)
     elif family:
         r = resolve_family(family, style)
         if not (r and r.get("exact")):
             return None
         pango = _pango_advance_em(REF_TEXT, family, style)
         if pango:
-            base = _linear(pango / len(REF_TEXT), _TRACK_ADV)
+            base = _base_tracking(pango / len(REF_TEXT), _TRACK_ADV)
     if base is None:
         return None
     if family and adv:
@@ -471,7 +482,7 @@ def auto_metrics(family, style=None):
         fontdb.save(family, style or fontdb.ANY_STYLE, {
             "size_scale": m["size_scale"],
             "tracking": tracking,
-            "tracking_version": 2,
+            "tracking_version": 3,
             "source": AUTO_SOURCE,
             "units_per_em": m["units_per_em"],
             "ascender": m["ascender"],

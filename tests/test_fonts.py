@@ -278,6 +278,21 @@ class AutoTrackingTest(unittest.TestCase):
             fonts.resolve_font_file("Inter", "Bold")))[85.0]
         self.assertGreater(bold, reg)
 
+    def test_pesos_finos_no_bajan_del_piso(self):
+        for estilo in ("Thin", "Light"):
+            c = dict(fonts.compute_auto_tracking(
+                fonts.resolve_font_file("Roboto", estilo), "Roboto", estilo))
+            self.assertAlmostEqual(c[85.0], 0.967, places=4)
+            self.assertGreaterEqual(min(v for _p, v in c.items()), 0.967)
+
+    def test_thin_predefinido_emite_968(self):
+        from d2f import fontdb
+        ent = fontdb.lookup("Roboto", "Thin")
+        self.assertEqual(ent["origin"], "predef")
+        self.assertAlmostEqual(ent["size_scale"], 1.1719, places=4)
+        self.assertAlmostEqual(comp.text_tracking(85, "Roboto", "Thin"),
+                               0.968, places=4)
+
     def test_migracion_recalcula_por_estilo(self):
         d = tempfile.mkdtemp(prefix="d2f-mig-")
         self.addCleanup(__import__("shutil").rmtree, d, True)

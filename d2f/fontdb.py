@@ -84,17 +84,17 @@ def _fix_auto_tracking(data):
         for sty, ent in styles.items():
             if not isinstance(ent, dict) or ent.get("source") != "opentype-metrics":
                 continue
-            if ent.get("tracking_version") == 2 and ent.get("tracking"):
+            if ent.get("tracking_version") == 3 and ent.get("tracking"):
                 continue
             value = _auto_value(fam, sty)
             if isinstance(value, (int, float)):
                 value = [[100.0, round(float(value), 4)]]
             if not value:
                 continue
-            if ent.get("tracking") == value and ent.get("tracking_version") == 2:
+            if ent.get("tracking") == value and ent.get("tracking_version") == 3:
                 continue
             ent["tracking"] = value
-            ent["tracking_version"] = 2
+            ent["tracking_version"] = 3
             changed = True
     return changed
 
