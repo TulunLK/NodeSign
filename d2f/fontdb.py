@@ -56,7 +56,7 @@ def _read(path):
 
 
 def _auto_value(family, style):
-    """Tracking calculado desde el binario; AUTO_TRACKING si no hay archivo."""
+    """Curva [[px, cs], ...] desde el binario; un punto si no hay archivo."""
     try:
         from . import fonts
         path = fonts.resolve_font_file(
@@ -69,7 +69,7 @@ def _auto_value(family, style):
                 return value
     except (ImportError, OSError, ValueError):
         pass
-    return AUTO_TRACKING
+    return [[100.0, AUTO_TRACKING]]
 
 
 def _fix_auto_tracking(data):
@@ -84,15 +84,17 @@ def _fix_auto_tracking(data):
         for sty, ent in styles.items():
             if not isinstance(ent, dict) or ent.get("source") != "opentype-metrics":
                 continue
-            if ent.get("tracking_version") == 1:
+            if ent.get("tracking_version") == 2 and ent.get("tracking"):
                 continue
-            pts = ent.get("tracking")
             value = _auto_value(fam, sty)
-            px = [float(p[0]) for p in pts] if pts else [100.0]
-            if pts and all(abs(float(p[1]) - value) < 1e-9 for p in pts):
+            if isinstance(value, (int, float)):
+                value = [[100.0, round(float(value), 4)]]
+            if not value:
                 continue
-            ent["tracking"] = [[x, value] for x in px]
-            ent["tracking_version"] = 1
+            if ent.get("tracking") == value and ent.get("tracking_version") == 2:
+                continue
+            ent["tracking"] = value
+            ent["tracking_version"] = 2
             changed = True
     return changed
 

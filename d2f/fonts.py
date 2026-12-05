@@ -21,6 +21,15 @@ REF_TEXT = "AMANDA CARTER Agjy"
 # fuentes que no declaran xAvgCharWidth.
 _TRACK_XAVG = ((0.5669, 0.967), (0.6820, 0.9768))
 _TRACK_ADV = ((0.5735, 0.967), (0.6924, 0.9768))
+CALIBRATION_SIZES = (10.0, 35.0, 85.0, 175.0, 300.0)
+TRACKING_MID = 0.967            # factor empírico de Resolve 21 a tamaño medio
+_CURVE_OFFSETS = ((10.0, 0.012), (35.0, 0.007), (85.0, 0.0),
+                  (175.0, -0.002), (300.0, -0.004))
+_STYLE_WEIGHT = {"thin": 100, "extralight": 200, "ultralight": 200,
+                 "light": 300, "regular": 400, "normal": 400, "book": 400,
+                 "medium": 500, "semibold": 600, "demibold": 600, "bold": 700,
+                 "extrabold": 800, "ultrabold": 800, "black": 900,
+                 "heavy": 900}
 TRACKING_MIN, TRACKING_MAX = 0.945, 0.995
 TRACKING_FALLBACK = 0.967
 
@@ -308,6 +317,55 @@ def _pango_advance_em(text, family, style=None):
         return None
 
 
+def _pango_width_px(text, family, style, px):
+    """Ancho lógico de `text` según Pango a `px`, o None sin GI/cairo."""
+    try:
+        import cairo
+        import gi
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Pango, PangoCairo
+    except Exception:
+        return None
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 8, 8)
+    cr = cairo.Context(surf)
+    layout = PangoCairo.create_layout(cr)
+    fd = Pango.FontDescription()
+    fd.set_family(family)
+    base = (style or "Regular").split(",")[0].strip().lower()
+    fd.set_weight(_STYLE_WEIGHT.get(base, 400))
+    if "italic" in (style or "").lower() or "oblique" in (style or "").lower():
+        fd.set_style(Pango.Style.ITALIC)
+    fd.set_absolute_size(px * Pango.SCALE)
+    layout.set_font_description(fd)
+    layout.set_text(text, -1)
+    return layout.get_pixel_size()[0]
+
+
+def _pango_tracking_curve(family, style, advance_em, base):
+    """Curva de 5 puntos midiendo el rasterizado real de Pango por tamaño."""
+    widths = {}
+    for px in CALIBRATION_SIZES:
+        w = _pango_width_px(REF_TEXT, family, style, px)
+        if not w:
+            return None
+        widths[px] = float(w)
+    mid = widths[85.0] / (advance_em * 85.0)
+    if not mid:
+        return None
+    out = []
+    for px in CALIBRATION_SIZES:
+        r = widths[px] / (advance_em * px)
+        t = base * r / mid
+        out.append([px, round(min(max(t, 0.9), 1.1), 4)])
+    return out
+
+
+def _fallback_curve(base):
+    return [[px, round(min(max(base + off, 0.9), 1.1), 4)]
+            for px, off in _CURVE_OFFSETS]
+
+
 def compute_auto_tracking(font_path, family=None, style=None):
     """CharacterSpacing estimado por estilo desde el binario de la fuente.
 
@@ -320,20 +378,29 @@ def compute_auto_tracking(font_path, family=None, style=None):
     if not m:
         return None
     upem = m["units_per_em"]
+    adv = m.get("ref_advance_em")
+    base = None
     xavg = m.get("xavg_char_width")
     if xavg and upem:
-        return round(_linear(xavg / float(upem), _TRACK_XAVG), 4)
-    adv = m.get("ref_advance_em")
-    if adv:
-        return round(_linear(adv / len(REF_TEXT), _TRACK_ADV), 4)
-    if family:
+        base = _linear(xavg / float(upem), _TRACK_XAVG)
+    elif adv:
+        base = _linear(adv / len(REF_TEXT), _TRACK_ADV)
+    elif family:
         r = resolve_family(family, style)
         if not (r and r.get("exact")):
             return None
         pango = _pango_advance_em(REF_TEXT, family, style)
         if pango:
-            return round(_linear(pango / len(REF_TEXT), _TRACK_ADV), 4)
-    return None
+            base = _linear(pango / len(REF_TEXT), _TRACK_ADV)
+    if base is None:
+        return None
+    if family and adv:
+        r = resolve_family(family, style)
+        if r and r.get("exact"):
+            curve = _pango_tracking_curve(family, style, adv, base)
+            if curve:
+                return curve
+    return _fallback_curve(base)
 
 
 def _norm(name):
@@ -397,13 +464,14 @@ def auto_metrics(family, style=None):
     if not m:
         return None
     m["family"], m["style"] = family, style
-    tracking = compute_auto_tracking(path, family, style) or TRACKING_FALLBACK
+    tracking = compute_auto_tracking(path, family, style) or [[
+        100.0, TRACKING_FALLBACK]]
     try:
         from . import fontdb
         fontdb.save(family, style or fontdb.ANY_STYLE, {
             "size_scale": m["size_scale"],
-            "tracking": [[100.0, tracking]],
-            "tracking_version": 1,
+            "tracking": tracking,
+            "tracking_version": 2,
             "source": AUTO_SOURCE,
             "units_per_em": m["units_per_em"],
             "ascender": m["ascender"],

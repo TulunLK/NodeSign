@@ -18,8 +18,21 @@ from . import fontdb, fonts
 from .comp import lua_q, tool_block
 
 SAMPLE = "AMANDA CARTER Agjy"
-SIZES = (40.0, 105.0)
-SPACINGS = (1.0, 1.1)
+SIZES = tuple(getattr(fonts, "CALIBRATION_SIZES", (40.0, 105.0)))
+SPACINGS = (1.0,)
+# texto por tamaño: a 175/300 px la muestra completa no entra en 1920
+_ROWS_TEXT = {10.0: SAMPLE, 35.0: SAMPLE, 85.0: SAMPLE,
+              175.0: "AMANDA CARTER", 300.0: "AGJY"}
+_ROWS_Y = {10.0: 0.055, 35.0: 0.13, 85.0: 0.27, 175.0: 0.53, 300.0: 0.86}
+
+
+def _band_half(px):
+    """Media banda de medición: no debe tocar la fila vecina."""
+    ys = sorted(_ROWS_Y.values())
+    y = _ROWS_Y[px]
+    i = ys.index(y)
+    dist = min(abs(y - ys[j]) for j in (i - 1, i + 1) if 0 <= j < len(ys))
+    return int(min(px * 0.62, dist * 1080 * 0.45))
 MAX_FONTS = 1
 FW, FH = 1920.0, 1080.0
 FONTS_JSON = "~/.config/design2fusion/fonts.json"
@@ -67,19 +80,17 @@ def pango_ink(family, style, text, px):
 
 def _rows(specs):
     rows = []
-    for i, (fam, sty) in enumerate(specs):
-        top = 0.10 + i * 0.50
-        k = 0
+    for fam, sty in specs:
         for px in SIZES:
             for cs in SPACINGS:
                 rows.append({
                     "name": "%s_%d_%s" % (fam.replace(" ", ""), int(px),
                                           str(cs).replace(".", "")),
                     "family": fam, "style": sty or "Regular", "px": px,
-                    "cs": cs, "y": round(top + k * 0.16, 4),
+                    "cs": cs, "y": round(_ROWS_Y[px], 4),
+                    "text": _ROWS_TEXT[px], "half": _band_half(px),
                     "size": round(px / FH, 6),   # crudo, sin factor 1,21
                 })
-                k += 1
     return rows
 
 
@@ -98,7 +109,7 @@ def write_calibration(specs, outdir):
             tools.append(tool_block(r["name"], "TextPlus", {
                 "Width": int(FW), "Height": int(FH),
                 "UseFrameFormatSettings": 1,
-                "StyledText": lua_q(SAMPLE),
+                "StyledText": lua_q(r["text"]),
                 "Font": lua_q(r["family"]),
                 "Style": lua_q(r["style"]),
                 "Size": r["size"],
@@ -129,11 +140,10 @@ def write_calibration(specs, outdir):
     return out
 
 
-def _bbox(px, W, H, y_norm, size_px, thr=24):
+def _bbox(px, W, H, y_norm, size_px, thr=24, half=None):
     cy = (1.0 - y_norm) * H
-    # banda ajustada: las filas están a 113 px y una banda ancha se comería
-    # la tinta de la fila vecina
-    half = min(max(size_px * 0.62, 30.0), 60.0)
+    if half is None:
+        half = min(max(size_px * 0.62, 8.0), 60.0)
     y0, y1 = max(0, int(cy - half)), min(H, int(cy + half) + 1)
     x0, x1, ty0, ty1 = W, -1, H, -1
     for y in range(y0, y1):
@@ -173,8 +183,10 @@ def measure(png_path, meta_path=None):
     sy = H / float(meta["frame"][1])
     rows = []
     for r in meta["rows"]:
-        box = _bbox(px, W, H, float(r["y"]), float(r["px"]))
-        ref = pango_ink(r["family"], r["style"], meta["sample"], r["px"])
+        box = _bbox(px, W, H, float(r["y"]), float(r["px"]),
+                    half=r.get("half"))
+        ref = pango_ink(r["family"], r["style"],
+                        r.get("text") or meta["sample"], r["px"])
         rows.append(dict(r, measured=box, pango=ref))
     out = {"rows": rows, "pango": any(r["pango"] for r in rows),
            "sample": meta["sample"], "size": [W, H], "fonts": {}}
@@ -192,17 +204,11 @@ def measure(png_path, meta_path=None):
         # ancho: la pendiente en CharacterSpacing sale de las dos filas del
         # mismo tamaño; el cs que iguala a Pango se resuelve por tamaño
         cs = {}
-        for px in sorted({r["px"] for r in mine}):
-            pair = [r for r in mine if r["px"] == px]
-            if len(pair) < 2:
-                continue
-            a, b = sorted(pair, key=lambda r: r["cs"])[:2]
-            slope = (b["measured"]["w"] - a["measured"]["w"]) / (
-                b["cs"] - a["cs"])
-            if not slope:
-                continue
-            cs[int(px)] = round(
-                a["cs"] + (a["pango"][0] - a["measured"]["w"]) / slope, 4)
+        for r in mine:
+            t = pair_tracking((r["pango"][0], r["pango"][1]),
+                              (r["measured"]["w"], r["measured"]["h"]),
+                              r["cs"])
+            cs[int(r["px"])] = t
         out["fonts"][fam] = {"size_scale": round(factor, 4),
                              "tracking": cs,
                              "file": meta["fonts"].get(fam, {}).get("file")}

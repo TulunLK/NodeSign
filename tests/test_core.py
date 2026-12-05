@@ -1140,14 +1140,17 @@ class CalibTest(unittest.TestCase):
         with open(comp) as f:
             text = f.read()
         self.assertTrue(balanced(text))
-        self.assertEqual(text.count("= TextPlus"), 4)
-        self.assertIn("CharacterSpacing = Input { Value = 1.1 }", text)
+        self.assertEqual(text.count("= TextPlus"), 5)
+        self.assertIn("CharacterSpacing = Input { Value = 1.0 }", text)
         with open(meta_path) as f:
             meta = json.load(f)
-        self.assertEqual(len(meta["rows"]), 4)
+        self.assertEqual(len(meta["rows"]), 5)
+        self.assertEqual([r["px"] for r in meta["rows"]],
+                         list(__import__("d2f.fonts", fromlist=["x"]).CALIBRATION_SIZES))
         row = meta["rows"][0]
         self.assertAlmostEqual(row["size"], row["px"] / 1080.0, 6)
-        self.assertIn(row["cs"], (1.0, 1.1))
+        self.assertEqual(row["cs"], 1.0)
+        self.assertTrue(all("half" in r and "text" in r for r in meta["rows"]))
 
     def test_medicion_del_render(self):
         try:
@@ -1171,7 +1174,7 @@ class CalibTest(unittest.TestCase):
         png = os.path.join(d, "frame.png")
         im.save(png)
         res = measure(png)
-        self.assertEqual(len(res["rows"]), 4)
+        self.assertEqual(len(res["rows"]), 5)
         for r in res["rows"]:
             self.assertIsNotNone(r["measured"])
         if res.get("pango"):
@@ -1217,3 +1220,42 @@ class CalibTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TrackingCurveTest(unittest.TestCase):
+    """Curva de tracking de 5 puntos (10–300 px) con interpolación por tramos."""
+
+    def setUp(self):
+        from d2f import comp as C
+        self.C = C
+        self.dir = tempfile.mkdtemp(prefix="d2f-curva-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, "fonts.json")
+        with open(self.path, "w") as f:
+            json.dump({"version": 2, "fonts": {"Curva": {"Regular": {
+                "size_scale": 1.17, "source": "manual",
+                "tracking": [[10, 0.99], [35, 0.98], [85, 0.97],
+                             [175, 0.965], [300, 0.96]]}}}}, f)
+        self.old = os.environ.get("D2F_FONTS_JSON")
+        os.environ["D2F_FONTS_JSON"] = self.path
+        C._FONTS_CACHE.clear()
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        self.C._FONTS_CACHE.clear()
+        if self.old is None:
+            os.environ.pop("D2F_FONTS_JSON", None)
+        else:
+            os.environ["D2F_FONTS_JSON"] = self.old
+
+    def test_interpola_tramos_intermedios(self):
+        for px, exp in ((18, 0.9868), (60, 0.975), (240, 0.9624)):
+            self.assertAlmostEqual(
+                self.C.text_tracking(px, "Curva", "Regular"), exp, places=4)
+
+    def test_satura_en_los_extremos(self):
+        self.assertEqual(self.C.text_tracking(5, "Curva", "Regular"), 0.99)
+        self.assertEqual(self.C.text_tracking(400, "Curva", "Regular"), 0.96)
+
+    def test_prioridad_funcion_simple(self):
+        self.assertEqual(self.C.text_tracking(85, "Curva", "Regular"), 0.97)

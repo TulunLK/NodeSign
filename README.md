@@ -249,17 +249,27 @@ máscara conocida (la franja es la regla más fiable) y cambiar el número en el
 
 ### Ancho de línea (tracking)
 
-Con la altura ya exacta, el ancho entre caracteres de Fusion no coincide con el de
-Figma/FigCraft: a 40 px el texto queda ~1,5 % corto y a 105 px ~0,5 % largo (medido en
-Resolve 21 con Montserrat Black, comparando contra la imagen de referencia). Si
-la familia tiene tracking calibrado (Montserrat 0,9768, Roboto 0,967) se usa
-ése; las fuentes resueltas por métricas OpenType usan 0,967. Cuando no hay
-ninguno de los dos, el generador cae en la curva histórica
-`TEXT_TRACKING_POINTS = ((40, 1.015), (105, 0.995))`.
-`text_tracking()` interpola linealmente y satura fuera del rango. Se emite como
-`CharacterSpacing` en cada `TextPlus` (y en el `Template` de las macros de texto de Reactor), de
-modo que el ancho coincide con el diseño sin tocar nada a mano. Para recalibrar, cambiar
-los dos puntos en `d2f/comp.py`.
+El ancho entre caracteres no es constante: FigCraft hace *pixel-hinting* en textos
+chicos (10–35 px) y Fusion renderiza vectorial continuo, así que la compensación
+necesaria cambia con el tamaño. Por eso el tracking es una **curva de 5 puntos** en
+`CALIBRATION_SIZES = (10, 35, 85, 175, 300)` px por cada `(familia, estilo)`:
+
+- Si Pango está disponible, `compute_auto_tracking()` mide el ancho lógico de
+  `AMANDA CARTER Agjy` a los 5 tamaños y lo compara con el avance de `hmtx`
+  escalado; normaliza con el factor empírico de Resolve (~0,967 a 85 px). Así
+  captura el grid-fitting real de 10 y 35 px.
+- Sin Pango, parte del `tracking_base` (`xAvgCharWidth/upem`) y aplica la curva
+  suave de `_CURVE_OFFSETS`: +0,012 a 10 px, +0,007 a 35, 0 a 85, −0,002 a 175 y
+  −0,004 a 300 px.
+- Si hay medición por par o manual, ésa manda; la automática sólo aplica a
+  familias/estilos sin calibrar. La curva histórica `TEXT_TRACKING_POINTS`
+  queda como último recurso.
+
+`text_tracking(px, familia, estilo)` acepta un punto suelto (retrocompatible) o
+la lista de N puntos ordenada por px, interpola linealmente entre los dos más
+cercanos y satura en los extremos (≤10 px usa el punto de 10; ≥300 usa el de
+300). Se emite como `CharacterSpacing` en cada `TextPlus` (y en el `Template` de
+las macros de Reactor).
 
 ### Calibración por par (diseño ↔ Fusion)
 
@@ -365,9 +375,11 @@ design2fusion --calibrate-font "Montserrat:Black" "Inter:Regular" \
     -o ~/Descargas/calibracion
 ```
 
-Genera `calibracion.comp` (una fuente por comp) con 4 filas por fuente: la muestra
-`AMANDA CARTER Agjy` a 40 y 105 px, cada tamaño con `CharacterSpacing` 1,0 **y** 1,1.
-El `Size` va crudo (`px / 1080`, sin el factor 1,21) para poder deducir el factor real.
+Genera `calibracion.comp` (una fuente por comp) con **5 filas** por fuente, una por
+cada `CALIBRATION_SIZES` (10, 35, 85, 175 y 300 px), todas con `CharacterSpacing`
+1,0; la muestra se acorta a 175/300 px para que entre en 1920 (`AMANDA CARTER` y
+`AGJY`). El `Size` va crudo (`px / 1080`, sin el factor 1,21) para deducir el factor
+real y las bandas de medición se calculan por fila para no solaparse.
 Abrí el comp en Resolve, exportá un frame PNG 1920×1080 y corré:
 
 ```bash
@@ -376,12 +388,15 @@ design2fusion --measure-calibration ~/Descargas/calibracion_0001.png --write-fon
 
 Mide la tinta de cada fila y la compara con **Pango** (los mismos contornos de la
 fuente, sin Fusion de por medio), así no hace falta una imagen de referencia del
-diseño. Con las dos filas del mismo tamaño resuelve por interpolación el
-`CharacterSpacing` que iguala el ancho, y con la altura calcula el `size_scale`.
-`--write-fonts` lo guarda en `~/.config/design2fusion/fonts.json`:
+diseño. De la altura sale el `size_scale`; del ancho, el `CharacterSpacing` de cada
+tamaño con la pendiente medida de Fusion (`TRACKING_SLOPE`), lo que deja la curva
+completa de 5 puntos. `--write-fonts` la guarda en
+`~/.config/design2fusion/fonts.json`:
 
 ```json
-{ "Montserrat": { "size_scale": 1.18, "tracking": [[40, 1.03], [105, 0.99]] } }
+{ "version": 2, "fonts": { "Montserrat": { "Black": {
+  "size_scale": 1.18, "source": "pango",
+  "tracking": [[10, 0.99], [35, 0.985], [85, 0.9768], [175, 0.976], [300, 0.976]] } } } }
 ```
 
 A partir de ahí el generador usa esos valores para esa familia (`_text_size()` y

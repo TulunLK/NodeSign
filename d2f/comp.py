@@ -173,15 +173,17 @@ def text_tracking(px, family=None, style=None):
         pts = sorted((float(a), float(b)) for a, b in pts)
         if len(pts) == 1:
             return round(pts[0][1], 4)
-        (p0, t0), (p1, t1) = pts[0], pts[-1]
     else:
-        (p0, t0), (p1, t1) = TEXT_TRACKING_POINTS
-    if px <= p0:
-        t = t0
-    elif px >= p1:
-        t = t1
+        pts = sorted(TEXT_TRACKING_POINTS)
+    if px <= pts[0][0]:
+        t = pts[0][1]
+    elif px >= pts[-1][0]:
+        t = pts[-1][1]
     else:
-        t = t0 + (t1 - t0) * (px - p0) / (p1 - p0)
+        for (pa, ta), (pb, tb) in zip(pts, pts[1:]):
+            if pa <= px <= pb:
+                t = ta + (tb - ta) * (px - pa) / (pb - pa)
+                break
     lo, hi = (0.9, 1.15) if pts else (0.95, 1.08)
     return round(min(max(t, lo), hi), 4)
 

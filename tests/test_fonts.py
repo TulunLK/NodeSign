@@ -221,7 +221,7 @@ class AutoTrackingTest(unittest.TestCase):
         from d2f import fontdb
         fontdb.invalidate()
         ent = fontdb.lookup("Montserrat", "Black")
-        self.assertAlmostEqual(ent["tracking"][0][1], 0.9768, places=4)
+        self.assertAlmostEqual(dict(ent["tracking"])[85.0], 0.9768, places=4)
 
     def _write(self, data):
         d = tempfile.mkdtemp(prefix="d2f-trk-")
@@ -240,10 +240,16 @@ class AutoTrackingTest(unittest.TestCase):
     def test_estilos_distintos_dan_tracking_distinto(self):
         regular = fonts.compute_auto_tracking(self._write(_sfnt(xavg=566)))
         black = fonts.compute_auto_tracking(self._write(_sfnt(xavg=682)))
-        self.assertNotEqual(regular, black)
-        self.assertAlmostEqual(regular, 0.967, places=3)
-        self.assertAlmostEqual(black, 0.9768, places=3)
-        for v in (regular, black):
+        self.assertEqual([p for p, _ in regular],
+                         list(fonts.CALIBRATION_SIZES))
+        self.assertEqual([p for p, _ in black],
+                         list(fonts.CALIBRATION_SIZES))
+        r = dict(regular)[85.0]
+        b = dict(black)[85.0]
+        self.assertNotEqual(r, b)
+        self.assertAlmostEqual(r, 0.967, places=3)
+        self.assertAlmostEqual(b, 0.9768, places=3)
+        for v in [t for _, t in regular + black]:
             self.assertGreaterEqual(v, fonts.TRACKING_MIN)
             self.assertLessEqual(v, fonts.TRACKING_MAX)
 
@@ -256,19 +262,20 @@ class AutoTrackingTest(unittest.TestCase):
     def test_anclajes_medidos(self):
         roboto = fonts.compute_auto_tracking(
             fonts.resolve_font_file("Roboto", "Regular"))
-        self.assertAlmostEqual(roboto, 0.967, places=4)
+        self.assertAlmostEqual(dict(roboto)[85.0], 0.967, places=4)
         black_path = fonts.resolve_font_file("Montserrat", "Black")
         if black_path:
             self.assertAlmostEqual(
-                fonts.compute_auto_tracking(black_path), 0.9768, places=4)
+                dict(fonts.compute_auto_tracking(black_path))[85.0],
+                0.9768, places=4)
 
     @unittest.skipUnless(fonts.resolve_font_file("Inter", "Bold"),
                          "Inter no instalada")
     def test_inter_bold_mas_cerrado_que_regular(self):
-        reg = fonts.compute_auto_tracking(
-            fonts.resolve_font_file("Inter", "Regular"))
-        bold = fonts.compute_auto_tracking(
-            fonts.resolve_font_file("Inter", "Bold"))
+        reg = dict(fonts.compute_auto_tracking(
+            fonts.resolve_font_file("Inter", "Regular")))[85.0]
+        bold = dict(fonts.compute_auto_tracking(
+            fonts.resolve_font_file("Inter", "Bold")))[85.0]
         self.assertGreater(bold, reg)
 
     def test_migracion_recalcula_por_estilo(self):
@@ -288,9 +295,9 @@ class AutoTrackingTest(unittest.TestCase):
         os.environ["D2F_FONTS_JSON"] = path
         fontdb.invalidate()
         try:
-            self.assertEqual(
-                fontdb.lookup("Montserrat", "Black")["tracking"],
-                [[100.0, 0.9768]])
+            mt = fontdb.lookup("Montserrat", "Black")["tracking"]
+            self.assertEqual(len(mt), 5)
+            self.assertAlmostEqual(dict(mt)[85.0], 0.9768, places=4)
             self.assertEqual(
                 fontdb.lookup("InexistenteXYZ", "Regular")["tracking"],
                 [[100.0, 0.967]])
