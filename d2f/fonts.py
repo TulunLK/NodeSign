@@ -11,6 +11,26 @@ import time
 
 _CACHE = {}
 AUTO_SOURCE = "opentype-metrics"
+
+# Texto de referencia para la densidad horizontal (el mismo de la calibración).
+REF_TEXT = "AMANDA CARTER Agjy"
+
+# Rectas calibradas con las mediciones reales en Resolve 21 (2026-12):
+# Roboto Regular (xAvg 0,5669 -> cs 0,967) y Montserrat Black (0,6820 -> 0,9768).
+# La segunda recta usa el avance real del texto / nº de caracteres, para las
+# fuentes que no declaran xAvgCharWidth.
+_TRACK_XAVG = ((0.5669, 0.967), (0.6820, 0.9768))
+_TRACK_ADV = ((0.5735, 0.967), (0.6924, 0.9768))
+TRACKING_MIN, TRACKING_MAX = 0.945, 0.995
+TRACKING_FALLBACK = 0.967
+
+
+def _linear(density, anchors):
+    (x1, y1), (x2, y2) = anchors
+    if x1 == x2:
+        return y1
+    y = y1 + (density - x1) * (y2 - y1) / (x2 - x1)
+    return min(max(y, TRACKING_MIN), TRACKING_MAX)
 _AUTO_CACHE = {}
 FONT_DIRS = ("~/.local/share/fonts", "~/.fonts", "/usr/share/fonts",
              "/usr/local/share/fonts")
@@ -218,6 +238,20 @@ def extract_opentype_metrics(font_path):
                 typo_asc, typo_desc = struct.unpack(">hh", data[o + 68:o + 72])
                 win_asc, win_desc = struct.unpack(">HH", data[o + 74:o + 78])
 
+        xavg = None
+        if "OS/2" in t and t["OS/2"][1] >= 4:
+            xavg = struct.unpack(">h", data[t["OS/2"][0] + 2:t["OS/2"][0] + 4])[0]
+
+        nhm = None
+        if "hhea" in t and t["hhea"][1] >= 36:
+            nhm = struct.unpack(">H", data[t["hhea"][0] + 34:t["hhea"][0] + 36])[0]
+
+        ref_advance = None
+        try:
+            ref_advance = round(advance_em(font_path, REF_TEXT), 6)
+        except (KeyError, OSError, struct.error, ValueError):
+            pass
+
         candidates = []
         if asc or desc:
             candidates.append(("hhea", (asc - desc) / float(upem)))
@@ -237,6 +271,10 @@ def extract_opentype_metrics(font_path):
                     "descender": desc if table == "hhea" else
                                  (typo_desc if table == "OS/2-typo" else -win_desc),
                     "table": table,
+                    "xavg_char_width": xavg,
+                    "number_of_h_metrics": nhm,
+                    "ref_text": REF_TEXT,
+                    "ref_advance_em": ref_advance,
                     "typo_ascender": typo_asc,
                     "typo_descender": typo_desc,
                     "win_ascent": win_asc,
@@ -246,6 +284,56 @@ def extract_opentype_metrics(font_path):
         return None
     except (OSError, struct.error, ValueError):
         return None
+
+
+def _pango_advance_em(text, family, style=None):
+    """Avance del texto en em según Pango, o None si Pango no está disponible."""
+    try:
+        import gi
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Pango, PangoCairo
+        import cairo
+    except (ImportError, ValueError):
+        return None
+    try:
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 8, 8)
+        layout = PangoCairo.create_layout(cairo.Context(surface))
+        layout.set_text(text, -1)
+        desc = "%s %s 1000" % (family, style or "")
+        layout.set_font_description(Pango.FontDescription(desc.strip()))
+        width_px, _h = layout.get_pixel_size()
+        return width_px * 72.0 / 96.0 / 1000.0
+    except (AttributeError, RuntimeError, TypeError):
+        return None
+
+
+def compute_auto_tracking(font_path, family=None, style=None):
+    """CharacterSpacing estimado por estilo desde el binario de la fuente.
+
+    Los estilos difieren: Montserrat Black necesita ~0,9768 y Roboto Regular
+    ~0,967. La densidad horizontal sale de xAvgCharWidth/upem; si la fuente no
+    la declara, del avance real de REF_TEXT en hmtx; y si no hay hmtx (o no se
+    puede leer), de Pango. Devuelve None si no hay ninguna medida.
+    """
+    m = extract_opentype_metrics(font_path)
+    if not m:
+        return None
+    upem = m["units_per_em"]
+    xavg = m.get("xavg_char_width")
+    if xavg and upem:
+        return round(_linear(xavg / float(upem), _TRACK_XAVG), 4)
+    adv = m.get("ref_advance_em")
+    if adv:
+        return round(_linear(adv / len(REF_TEXT), _TRACK_ADV), 4)
+    if family:
+        r = resolve_family(family, style)
+        if not (r and r.get("exact")):
+            return None
+        pango = _pango_advance_em(REF_TEXT, family, style)
+        if pango:
+            return round(_linear(pango / len(REF_TEXT), _TRACK_ADV), 4)
+    return None
 
 
 def _norm(name):
@@ -309,11 +397,13 @@ def auto_metrics(family, style=None):
     if not m:
         return None
     m["family"], m["style"] = family, style
+    tracking = compute_auto_tracking(path, family, style) or TRACKING_FALLBACK
     try:
         from . import fontdb
         fontdb.save(family, style or fontdb.ANY_STYLE, {
             "size_scale": m["size_scale"],
-            "tracking": [[100.0, fontdb.AUTO_TRACKING]],
+            "tracking": [[100.0, tracking]],
+            "tracking_version": 1,
             "source": AUTO_SOURCE,
             "units_per_em": m["units_per_em"],
             "ascender": m["ascender"],

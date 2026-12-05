@@ -16,7 +16,7 @@ HEAD, HHEA, OS2 = "head", "hhea", "OS/2"
 
 
 def _sfnt(upem=1000, asc=800, desc=-200, typo=(900, -100), win=(900, 200),
-          base=0):
+          base=0, xavg=0):
     """Binario SFNT mínimo con head, hhea y OS/2 (sin glyphs)."""
     head = bytearray(54)
     struct.pack_into(">I", head, 12, 0x5F0F3CF5)
@@ -25,6 +25,7 @@ def _sfnt(upem=1000, asc=800, desc=-200, typo=(900, -100), win=(900, 200),
     struct.pack_into(">hh", hhea, 4, asc, desc)
     os2 = bytearray(96)
     struct.pack_into(">H", os2, 0, 4)
+    struct.pack_into(">h", os2, 2, xavg)
     if typo is not None:
         struct.pack_into(">hh", os2, 68, *typo)
     if win is not None:
@@ -199,3 +200,85 @@ class AutoPriorityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoTrackingTest(unittest.TestCase):
+    """CharacterSpacing automático por estilo, desde las métricas del binario."""
+
+    def _write(self, data):
+        d = tempfile.mkdtemp(prefix="d2f-trk-")
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        path = os.path.join(d, "f.ttf")
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def test_extrae_metricas_horizontales(self):
+        m = fonts.extract_opentype_metrics(self._write(_sfnt(xavg=682)))
+        self.assertEqual(m["xavg_char_width"], 682)
+        self.assertEqual(m["number_of_h_metrics"], 0)
+        self.assertIsNone(m["ref_advance_em"])  # sin hmtx
+
+    def test_estilos_distintos_dan_tracking_distinto(self):
+        regular = fonts.compute_auto_tracking(self._write(_sfnt(xavg=566)))
+        black = fonts.compute_auto_tracking(self._write(_sfnt(xavg=682)))
+        self.assertNotEqual(regular, black)
+        self.assertAlmostEqual(regular, 0.967, places=3)
+        self.assertAlmostEqual(black, 0.9768, places=3)
+        for v in (regular, black):
+            self.assertGreaterEqual(v, fonts.TRACKING_MIN)
+            self.assertLessEqual(v, fonts.TRACKING_MAX)
+
+    def test_xavg_ausente_sin_hmtx_devuelve_none(self):
+        self.assertIsNone(
+            fonts.compute_auto_tracking(self._write(_sfnt(xavg=0))))
+
+    @unittest.skipUnless(fonts.resolve_font_file("Roboto", "Regular"),
+                         "Roboto no instalada")
+    def test_anclajes_medidos(self):
+        roboto = fonts.compute_auto_tracking(
+            fonts.resolve_font_file("Roboto", "Regular"))
+        self.assertAlmostEqual(roboto, 0.967, places=4)
+        black_path = fonts.resolve_font_file("Montserrat", "Black")
+        if black_path:
+            self.assertAlmostEqual(
+                fonts.compute_auto_tracking(black_path), 0.9768, places=4)
+
+    @unittest.skipUnless(fonts.resolve_font_file("Inter", "Bold"),
+                         "Inter no instalada")
+    def test_inter_bold_mas_cerrado_que_regular(self):
+        reg = fonts.compute_auto_tracking(
+            fonts.resolve_font_file("Inter", "Regular"))
+        bold = fonts.compute_auto_tracking(
+            fonts.resolve_font_file("Inter", "Bold"))
+        self.assertGreater(bold, reg)
+
+    def test_migracion_recalcula_por_estilo(self):
+        d = tempfile.mkdtemp(prefix="d2f-mig-")
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        path = os.path.join(d, "fonts.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"version": 2, "fonts": {
+                "Montserrat": {"Black": {
+                    "size_scale": 1.16, "tracking": [[100.0, 0.967]],
+                    "source": "opentype-metrics"}},
+                "InexistenteXYZ": {"Regular": {
+                    "size_scale": 1.2, "tracking": [[100.0, 0.967]],
+                    "source": "opentype-metrics"}},
+            }}, f)
+        old = os.environ.get("D2F_FONTS_JSON")
+        os.environ["D2F_FONTS_JSON"] = path
+        fontdb.invalidate()
+        try:
+            self.assertEqual(
+                fontdb.lookup("Montserrat", "Black")["tracking"],
+                [[100.0, 0.9768]])
+            self.assertEqual(
+                fontdb.lookup("InexistenteXYZ", "Regular")["tracking"],
+                [[100.0, 0.967]])
+        finally:
+            if old is None:
+                os.environ.pop("D2F_FONTS_JSON", None)
+            else:
+                os.environ["D2F_FONTS_JSON"] = old
+            fontdb.invalidate()

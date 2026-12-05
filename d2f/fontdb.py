@@ -55,23 +55,46 @@ def _read(path):
     return data
 
 
+def _auto_value(family, style):
+    """Tracking calculado desde el binario; AUTO_TRACKING si no hay archivo."""
+    try:
+        from . import fonts
+        path = fonts.resolve_font_file(
+            family, None if style == ANY_STYLE else style)
+        # resolve_font_file puede devolver el sustituto de fontconfig: para
+        # una familia que no está instalada no sirve como medida.
+        if path and fonts._norm(family) in fonts._norm(os.path.basename(path)):
+            value = fonts.compute_auto_tracking(path, family, style)
+            if value:
+                return value
+    except (ImportError, OSError, ValueError):
+        pass
+    return AUTO_TRACKING
+
+
 def _fix_auto_tracking(data):
-    """Pone AUTO_TRACKING en las entradas del nivel automatico (no toca las calibradas)."""
+    """Recalcula el tracking de las entradas automaticas por (familia, estilo).
+
+    No toca nunca manual/pair/pair-images/measured-* ni la base incluida.
+    """
     changed = False
-    for styles in (data.get("fonts") or {}).values():
+    for fam, styles in (data.get("fonts") or {}).items():
         if not isinstance(styles, dict):
             continue
-        for ent in styles.values():
-            if not isinstance(ent, dict):
+        for sty, ent in styles.items():
+            if not isinstance(ent, dict) or ent.get("source") != "opentype-metrics":
                 continue
-            if ent.get("source") != "opentype-metrics":
+            if ent.get("tracking_version") == 1:
                 continue
             pts = ent.get("tracking")
-            if pts and all(abs(float(p[1]) - AUTO_TRACKING) < 1e-9 for p in pts):
+            if not pts:
+                value, px = AUTO_TRACKING, [100.0]
+            else:
+                value, px = _auto_value(fam, sty), [float(p[0]) for p in pts]
+            if pts and all(abs(float(p[1]) - value) < 1e-9 for p in pts):
                 continue
-            ent["tracking"] = ([[p[0], AUTO_TRACKING] for p in pts]
-                               if isinstance(pts, list) and pts
-                               else [[100.0, AUTO_TRACKING]])
+            ent["tracking"] = [[x, value] for x in px]
+            ent["tracking_version"] = 1
             changed = True
     return changed
 
