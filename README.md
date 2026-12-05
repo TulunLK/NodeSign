@@ -301,6 +301,15 @@ Criterios del ajuste a ojo (botón **Manual…** en la app):
 Recordá la dirección: `Size = px / (alto × factor)`, así que un factor más grande
 hace el texto más chico.
 
+### Calibración manual
+
+El diálogo «Calibración manual» de la app abre con una fila por cada combinación
+única de **(familia, estilo, px)** que haya en el diseño cargado, con el `Size`
+que hoy emite el generador y el `CharacterSpacing` vigente ya precargados: sólo
+hay que ajustar decimales si en Fusion no coincide. Sin diseño abierto muestra
+una fila de ejemplo. La tabla usa un `Gtk.Grid` único para encabezados y filas,
+así los títulos quedan siempre sobre su campo.
+
 ### Calibración por par (diseño ↔ Fusion)
 
 La forma corta de calibrar: hacés el mismo texto en FigCraft y en Fusion con la

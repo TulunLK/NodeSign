@@ -1323,3 +1323,52 @@ class CliGuideTest(unittest.TestCase):
         self.assertIn("--write-fonts", out)
         self.assertIn('--set-font "Open Sans:Light"', out)
 
+
+class DesignRowsTest(unittest.TestCase):
+    """Precarga de «Calibración manual» desde el diseño abierto."""
+
+    MANIFEST = {
+        "frame": {"width": 1920.0, "height": 1080.0},
+        "layers": [
+            {"name": "A", "text": {"content": "x", "font_family": "Roboto",
+                                   "font_style": "Thin", "font_size_px": 85}},
+            {"name": "B", "text": {"content": "y", "font_family": "Roboto",
+                                   "font_style": "Thin", "font_size_px": 85}},
+            {"name": "C", "text": {"content": "z", "font_family": "Roboto",
+                                   "font_style": "Black", "font_size_px": 105}},
+            {"name": "D", "text": {"content": "w", "font_family": "Open Sans",
+                                   "font_style": "Light", "font_size_px": 40}},
+            {"name": "E", "png": "capas/05.png"},
+        ],
+    }
+
+    def test_agrupa_por_familia_estilo_y_px(self):
+        from d2f.calib import design_rows
+        rows = design_rows(self.MANIFEST)
+        self.assertEqual(len(rows), 3)  # A/B se funden, E no es texto
+        self.assertEqual([(r["family"], r["style"], r["px"]) for r in rows],
+                         [("Roboto", "Thin", 85.0),
+                          ("Roboto", "Black", 105.0),
+                          ("Open Sans", "Light", 40.0)])
+
+    def test_emite_size_y_tracking_del_generador(self):
+        from d2f.calib import design_rows
+        from d2f.comp import _text_size, text_tracking
+        rows = {r["style"]: r for r in design_rows(self.MANIFEST)}
+        self.assertAlmostEqual(rows["Thin"]["size"],
+                               _text_size(85, 1920, 1080, "Roboto", "Thin"), 6)
+        self.assertAlmostEqual(rows["Thin"]["tracking"],
+                               text_tracking(85, "Roboto", "Thin"), 4)
+        self.assertGreater(rows["Thin"]["size"], 0)
+
+    def test_frame_vertical_usa_su_alto(self):
+        from d2f.calib import design_rows
+        from d2f.comp import _text_size
+        m = {"frame": {"width": 1080.0, "height": 1920.0},
+             "layers": [{"name": "V", "text": {
+                 "font_family": "Montserrat", "font_style": "Black",
+                 "font_size_px": 105}}]}
+        row = design_rows(m)[0]
+        self.assertAlmostEqual(row["size"],
+                               _text_size(105, 1080, 1920, "Montserrat",
+                                          "Black"), 6)

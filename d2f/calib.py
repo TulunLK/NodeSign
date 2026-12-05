@@ -15,7 +15,7 @@ import os
 import re
 
 from . import fontdb, fonts
-from .comp import lua_q, tool_block
+from .comp import _text_size, lua_q, text_tracking, tool_block
 
 SAMPLE = "AMANDA CARTER Agjy"
 SIZES = tuple(getattr(fonts, "CALIBRATION_SIZES", (40.0, 105.0)))
@@ -604,4 +604,35 @@ def missing_fonts(manifest):
         out.append({"family": fam, "style": t.get("font_style"),
                     "px": t.get("font_size_px"), "layer": lay.get("name"),
                     "content": t.get("content")})
+    return out
+
+
+def design_rows(manifest, frame_height=None):
+    """Filas únicas (familia, estilo, px) de un manifest, con el Size y el
+    tracking que emite hoy el generador. Las usa "Calibración manual" para
+    precargar el diálogo con el diseño abierto."""
+    frame = manifest.get("frame") or {}
+    fw = float(frame.get("width") or 1920)
+    fh = float(frame_height or frame.get("height") or 1080)
+    seen, out = set(), []
+    for lay in manifest.get("layers") or []:
+        t = lay.get("text") or {}
+        fam = (t.get("font_family") or "").strip()
+        style = (t.get("font_style") or "Regular").strip() or "Regular"
+        try:
+            px = float(t.get("font_size_px") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not fam or px <= 0:
+            continue
+        key = (fam.casefold(), style.casefold(), round(px, 3))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "family": fam, "style": style, "px": px,
+            "size": _text_size(px, fw, fh, fam, style),
+            "tracking": text_tracking(px, fam, style),
+            "layer": lay.get("name"),
+        })
     return out

@@ -22,7 +22,8 @@ from pathlib import Path
 try:
     from . import __version__
     from .calib import (auto_fonts, calibrate_pair, measure, missing_fonts,
-                    save_fonts, save_manual, save_pair, spec_for, write_calibration)
+                    design_rows, save_fonts, save_manual,
+                    save_pair, spec_for, write_calibration)
     from . import fontdb
     from .cli import convert, effect_choices
     from .comp import available_presets
@@ -31,7 +32,7 @@ except ImportError:
     import d2f
     __version__ = d2f.__version__
     from d2f.calib import (auto_fonts, calibrate_pair, measure,
-                       missing_fonts, save_fonts, save_manual, save_pair,
+                       missing_fonts, design_rows, save_fonts, save_manual, save_pair,
                        spec_for, write_calibration)
     from d2f import fontdb
     from d2f.cli import convert, effect_choices
@@ -313,6 +314,7 @@ class MainWindow(Adw.ApplicationWindow):
         # Variables de estado
         self.current_file = None
         self.converting = False
+        self._last_manifest = None
         # última carpeta usada para generar comps de calibración (sesión)
         self._last_calib_dir = None
 
@@ -638,6 +640,7 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception:
             self.cal_box.set_visible(False)
             return
+        self._last_manifest = manifest
         items = missing_fonts(manifest)
         seen = {(i["family"].casefold(), (i.get("style") or "").casefold())
                 for i in items}
@@ -897,14 +900,15 @@ class MainWindow(Adw.ApplicationWindow):
         ori_row.append(ori)
         box.append(ori_row)
 
-        head = Gtk.Grid(column_spacing=8, row_spacing=6)
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+        grid.set_hexpand(True)
         for c, t in enumerate(("Fuente", "Estilo", "px diseño",
                                "Size (Fusion)", "Tracking", "Factor")):
             lab = Gtk.Label(label=t)
             lab.add_css_class("opt-label")
-            lab.set_halign(Gtk.Align.START)
-            head.attach(lab, c, 0, 1, 1)
-        box.append(head)
+            lab.set_halign(Gtk.Align.CENTER)
+            lab.set_xalign(0.5)
+            grid.attach(lab, c, 0, 1, 1)
 
         rows = []
 
@@ -925,12 +929,13 @@ class MainWindow(Adw.ApplicationWindow):
             px0 = float(prefill.get("px") or 100.0)
             cur = fontdb.lookup(fam0, style0) if fam0 else {}
             pts = cur.get("tracking") or []
-            size0 = cur.get("fusion_size")
+            size0 = prefill.get("size")
+            tr0 = prefill.get("tracking")
+            if size0 is None:
+                size0 = cur.get("fusion_size")
             if size0 is None:
                 fac0 = float(cur.get("size_scale") or 1.16)
                 size0 = px0 / (frame_h() * fac0)
-            g = Gtk.Grid(column_spacing=8, row_spacing=6)
-            g.set_hexpand(True)
             fam = Gtk.Entry()
             fam.set_placeholder_text("p. ej. Open Sans")
             fam.set_text(fam0)
@@ -948,37 +953,55 @@ class MainWindow(Adw.ApplicationWindow):
             ssz.set_value(float(size0))
             tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
             tr.set_digits(3)
-            tr.set_value(float(pts[0][1]) if pts else 1.0)
+            tr.set_value(float(tr0) if tr0 is not None
+                         else (float(pts[0][1]) if pts else 1.0))
             fac = Gtk.Label(label="")
             fac.add_css_class("dim-label")
             delb = Gtk.Button(label="×")
             delb.set_tooltip_text("Quitar esta fuente")
+            row_i = 1 + len(rows)
             for c, w in enumerate((fam, sty, spx, ssz, tr, fac, delb)):
-                g.attach(w, c, 0, 1, 1)
-            item = {"grid": g, "fam": fam, "sty": sty, "px": spx,
-                    "size": ssz, "tr": tr, "fac": fac}
+                grid.attach(w, c, row_i, 1, 1)
+            item = {"grid": grid, "row": row_i, "fam": fam, "sty": sty,
+                    "px": spx, "size": ssz, "tr": tr, "fac": fac}
             rows.append(item)
-            holder.append(g)
             spx.connect("value-changed", lambda _s: refresh_factors())
             ssz.connect("value-changed", lambda _s: refresh_factors())
 
             def remove(_b):
                 if item in rows:
                     rows.remove(item)
-                holder.remove(g)
+                for w in (fam, sty, spx, ssz, tr, fac, delb):
+                    grid.remove(w)
 
             delb.connect("clicked", remove)
             refresh_factors()
 
-        holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_child(holder)
+        scroll.set_child(grid)
         scroll.set_vexpand(True)
         scroll.set_min_content_height(170)
         box.append(scroll)
 
-        add_row(it if it.get("family") else None)
+        pre = []
+        manifest = self._last_manifest
+        if manifest:
+            fw = float((manifest.get("frame") or {}).get("width") or 0)
+            fh = float((manifest.get("frame") or {}).get("height") or 0)
+            ori.set_selected(1 if fh > fw else 0)
+            pre = design_rows(manifest, frame_height=fh or None)
+        if it.get("family"):
+            key = (it["family"].casefold(), (it.get("style") or "").casefold())
+            if not any((r["family"].casefold(),
+                        r["style"].casefold()) == key for r in pre):
+                pre.insert(0, {"family": it["family"],
+                               "style": it.get("style") or "Regular",
+                               "px": float(it.get("px") or 100.0)})
+        for prefill in pre:
+            add_row(prefill)
+        if not pre:
+            add_row()
         ori.connect("notify::selected", lambda _d, _p: refresh_factors())
 
         add_btn = Gtk.Button(label="+ Agregar otra fuente")
