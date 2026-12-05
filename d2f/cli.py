@@ -93,6 +93,7 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
         "warnings": [],
         "src": src,
         "uncalibrated_fonts": _uncalibrated(manifest),
+        "auto_fonts": _auto_fonts(manifest),
     }
 
 
@@ -140,7 +141,17 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
             "warnings": warnings,
             "src": src,
             "uncalibrated_fonts": _uncalibrated(manifest),
+            "auto_fonts": _auto_fonts(manifest),
+        "auto_fonts": _auto_fonts(manifest),
         }
+
+
+def _auto_fonts(manifest):
+    try:
+        from .calib import auto_fonts
+        return auto_fonts(manifest)
+    except Exception:
+        return []
 
 
 def _uncalibrated(manifest):
@@ -152,6 +163,10 @@ def _uncalibrated(manifest):
 
 
 def _print_uncalibrated(res):
+    auto = res.get("auto_fonts") or []
+    if auto:
+        print("auto    : %s (métricas OpenType)" % ", ".join(
+            "%s %s" % (f["family"], f.get("style") or "") for f in auto))
     fonts = res.get("uncalibrated_fonts") or []
     if not fonts:
         return

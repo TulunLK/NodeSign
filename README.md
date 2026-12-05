@@ -323,17 +323,28 @@ la variable `D2F_FONTS_JSON`) usa el esquema v2, por **familia → estilo**:
 }
 ```
 
-- Cada entrada guarda su procedencia (`source`: `pair`, `pango` o
-  `measured-pair`) y, cuando aplica, los datos de la medición
-  (`figcraft_px`, `fusion_size`, `frame_height`, `calibrated_at`).
+- Cada entrada guarda su procedencia (`source`: `pair`, `pair-images`, `pango`,
+  `manual`, `measured-pair`, `measured-images` u `opentype-metrics`) y, cuando
+  aplica, los datos de la medición (`figcraft_px`, `fusion_size`,
+  `frame_height`, `calibrated_at`).
 - La clave `"*"` significa «vale para toda la familia»; es lo que usan las
   entradas viejas sin estilo, que se migran en memoria al leerlas (y se
   reescriben en v2 al guardar).
-- Prioridad al buscar: **usuario → base medida incluida → factor por defecto**.
+- Prioridad al buscar: **usuario → base medida incluida → métricas OpenType
+  automáticas → factor por defecto (1,21)**.
   La base incluida (`d2f/data/fonts_predefinidos.json`) sólo trae lo medido en
   Resolve 21: Inter Regular 1,17 y Montserrat Black 1,16, con
-  `"source": "measured-pair"`. No se inventan valores: una fuente que no está
-  queda «sin calibrar» y la app/CLI lo dicen.
+  `"source": "measured-pair"`. No se inventan valores.
+- **Automático**: para una familia/estilo que no está en ninguna base, el
+  generador lee el archivo de la fuente instalada (`.ttf/.otf/.ttc`) y calcula
+  `(ascender − descender) / unitsPerEm` desde las tablas `hhea`/`OS/2` con
+  `struct`, sin dependencias. El valor queda en la base con
+  `"source": "opentype-metrics"` y la CLI lo informa como
+  `auto: Familia Estilo (métricas OpenType)`, sin bloquear la conversión.
+  Es una **estimación** (~4–5 % por encima del valor medido con renders): sirve
+  para no arrancar del 1,21 genérico, no para reemplazar la calibración por par.
+  Se sobrescribe con `--calibrate-pair`, `--calibrate-font` o el ajuste Manual.
+  Desactivable con `D2F_NO_AUTO_FONTS=1`.
 - El estilo es parte de la clave: calibrar Inter Regular **no** marca Inter Bold
   como calibrada.
 

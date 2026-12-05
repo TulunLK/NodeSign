@@ -529,6 +529,28 @@ def uncalibrated(family, style=None):
     return not fontdb.is_calibrated(family, style)
 
 
+def auto_fonts(manifest):
+    """Pares familia/estilo resueltos por métricas OpenType (no bloqueantes)."""
+    seen, out = set(), []
+    for lay in manifest.get("layers") or []:
+        t = lay.get("text")
+        if not t:
+            continue
+        fam = (t.get("font_family") or "").strip()
+        style = (t.get("font_style") or "").strip()
+        key = (fam.casefold(), style.casefold())
+        if not fam or key in seen:
+            continue
+        ent = fontdb.lookup(fam, style)
+        if ent.get("source") != fonts.AUTO_SOURCE:
+            continue
+        seen.add(key)
+        out.append({"family": fam, "style": t.get("font_style"),
+                    "px": t.get("font_size_px"), "layer": lay.get("name"),
+                    "size_scale": ent.get("size_scale")})
+    return out
+
+
 def missing_fonts(manifest):
     """Pares familia/estilo del diseño sin factor guardado."""
     seen, out = set(), []

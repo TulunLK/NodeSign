@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 os.environ.setdefault("D2F_FONTS_JSON", os.path.join(
     tempfile.gettempdir(), "d2f-sin-calibracion.json"))
+os.environ.setdefault("D2F_NO_AUTO_FONTS", "1")  # sin métricas en tests
 
 from d2f.comp import (_hex_of, generate_comp, lua_q, node_name,  # noqa: E402
                       text_tracking)

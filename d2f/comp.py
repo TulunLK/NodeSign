@@ -190,8 +190,15 @@ def _text_size(px, fw, fh, family=None, style=None):
     ~1,21x mayor (ver TEXT_SIZE_SCALE). Dividir por el ancho dejaba el texto al
     0,5625; dividir sólo por el alto lo dejaba ~1,21x grande.
     """
-    scale = (font_calib(family, style).get("size_scale")
-             or text_size_scale())
+    scale = font_calib(family, style).get("size_scale")
+    if not scale and family:
+        # nivel 3: métricas del binario instalado (se persiste como
+        # source "opentype-metrics" para no reparsear en cada corrida)
+        from .fonts import auto_metrics
+        auto = auto_metrics(family, style)
+        if auto:
+            scale = auto["size_scale"]
+    scale = scale or text_size_scale()
     return round(float(px or 17) / ((fh or 1920.0) * scale), 6)
 
 

@@ -7,8 +7,13 @@ compararlo con lo que renderiza Fusion (ver d2f/calib.py).
 import os
 import struct
 import subprocess
+import time
 
 _CACHE = {}
+AUTO_SOURCE = "opentype-metrics"
+_AUTO_CACHE = {}
+FONT_DIRS = ("~/.local/share/fonts", "~/.fonts", "/usr/share/fonts",
+             "/usr/local/share/fonts")
 
 
 def resolve_family(family, style=None):
@@ -154,3 +159,168 @@ def describe(family, style=None, text=""):
     if text:
         r["advance_em"] = round(advance_em(r["file"], text), 6)
     return r
+
+
+# ---------------------------------------------------------------------------
+# Métricas OpenType/TrueType leídas del binario (solo stdlib)
+# ---------------------------------------------------------------------------
+
+def _sfnt_base(data):
+    """Offset del primer sfnt: 0 o, en una colección .ttc, el del primer fuente."""
+    if data[:4] == b"ttcf":
+        if len(data) < 16:
+            raise ValueError("colección .ttc truncada")
+        return struct.unpack(">I", data[12:16])[0]
+    return 0
+
+
+def _tables_at(data, base):
+    """{tag: (offset_absoluto, largo)} del directorio de tablas."""
+    num = struct.unpack(">H", data[base + 4:base + 6])[0]
+    out = {}
+    for i in range(num):
+        off = base + 12 + i * 16
+        tag = data[off:off + 4].decode("latin-1")
+        o, ln = struct.unpack(">II", data[off + 8:off + 16])
+        out[tag] = (o, ln)
+    return out
+
+
+def extract_opentype_metrics(font_path):
+    """Escala de Fusion desde las métricas verticales del binario.
+
+    Fusion mide el `Size` de un TextPlus contra el alto del frame y rinde el
+    em `(ascender - descender) / unitsPerEm` veces más grande. Devuelve
+    {size_scale, units_per_em, ascender, descender, table, ...} o None si el
+    archivo no se puede leer o la relación cae fuera de 0.8-1.6.
+    """
+    try:
+        with open(font_path, "rb") as f:
+            data = f.read()
+        base = _sfnt_base(data)
+        t = _tables_at(data, base)
+        if "head" not in t:
+            return None
+        upem = struct.unpack(">H", data[t["head"][0] + 18:t["head"][0] + 20])[0]
+        if not upem:
+            return None
+
+        asc = desc = 0
+        if "hhea" in t:
+            o = t["hhea"][0]
+            asc, desc = struct.unpack(">hh", data[o + 4:o + 8])
+
+        typo_asc = typo_desc = None
+        win_asc = win_desc = None
+        if "OS/2" in t:
+            o, ln = t["OS/2"]
+            if ln >= 78:
+                typo_asc, typo_desc = struct.unpack(">hh", data[o + 68:o + 72])
+                win_asc, win_desc = struct.unpack(">HH", data[o + 74:o + 78])
+
+        candidates = []
+        if asc or desc:
+            candidates.append(("hhea", (asc - desc) / float(upem)))
+        if typo_asc is not None and (typo_asc or typo_desc):
+            candidates.append(("OS/2-typo",
+                               (typo_asc - typo_desc) / float(upem)))
+        if win_asc is not None and (win_asc or win_desc):
+            candidates.append(("OS/2-win", (win_asc + win_desc) / float(upem)))
+
+        for table, ratio in candidates:
+            if 0.8 <= ratio <= 1.6:
+                return {
+                    "size_scale": round(ratio, 6),
+                    "units_per_em": upem,
+                    "ascender": asc if table == "hhea" else
+                                (typo_asc if table == "OS/2-typo" else win_asc),
+                    "descender": desc if table == "hhea" else
+                                 (typo_desc if table == "OS/2-typo" else -win_desc),
+                    "table": table,
+                    "typo_ascender": typo_asc,
+                    "typo_descender": typo_desc,
+                    "win_ascent": win_asc,
+                    "win_descent": win_desc,
+                    "file": os.path.abspath(font_path),
+                }
+        return None
+    except (OSError, struct.error, ValueError):
+        return None
+
+
+def _norm(name):
+    return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+
+
+def _search_font_dirs(family, style, dirs=None):
+    """Busca el archivo por nombre en las carpetas de fuentes del usuario."""
+    want_fam = _norm(family)
+    want_sty = _norm(style)
+    for root in dirs or FONT_DIRS:
+        root = os.path.expanduser(root)
+        if not os.path.isdir(root):
+            continue
+        best = None
+        for dirpath, _dirs, files in os.walk(root):
+            for name in files:
+                if not name.lower().endswith((".ttf", ".otf", ".ttc")):
+                    continue
+                stem = _norm(os.path.splitext(name)[0])
+                if not want_fam or want_fam not in stem:
+                    continue
+                if want_sty and want_sty not in stem:
+                    continue
+                best = os.path.join(dirpath, name)
+                break
+            if best:
+                break
+        if best:
+            return best
+    return None
+
+
+def resolve_font_file(family, style=None, dirs=None):
+    """Archivo .ttf/.otf/.ttc instalado para familia/estilo, o None."""
+    r = resolve_family(family, style)
+    fallback = None
+    if r and r.get("file") and os.path.isfile(r["file"]):
+        if r.get("exact"):
+            return r["file"]
+        fallback = r["file"]
+    found = _search_font_dirs(family, style, dirs)
+    return found or fallback
+
+
+def auto_metrics(family, style=None):
+    """size_scale deducido del binario, persistido en la base del usuario.
+
+    Se consulta sólo si la familia/estilo no tiene calibración (usuario o
+    predefinida). Devuelve el dict de métricas o None.
+    """
+    if not family or os.environ.get("D2F_NO_AUTO_FONTS"):
+        return None
+    key = (family.casefold(), (style or "").casefold())
+    if key in _AUTO_CACHE:
+        return _AUTO_CACHE[key]
+    path = resolve_font_file(family, style)
+    if not path:
+        return None
+    m = extract_opentype_metrics(path)
+    if not m:
+        return None
+    m["family"], m["style"] = family, style
+    try:
+        from . import fontdb
+        fontdb.save(family, style or fontdb.ANY_STYLE, {
+            "size_scale": m["size_scale"],
+            "source": AUTO_SOURCE,
+            "units_per_em": m["units_per_em"],
+            "ascender": m["ascender"],
+            "descender": m["descender"],
+            "table": m["table"],
+            "calibrated_at": time.strftime("%Y-%m-%d"),
+        })
+    except (OSError, ValueError):
+        pass
+    _AUTO_CACHE[key] = m
+    return m
