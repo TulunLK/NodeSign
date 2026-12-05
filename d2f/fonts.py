@@ -252,8 +252,11 @@ def extract_opentype_metrics(font_path):
 
         typo_asc = typo_desc = None
         win_asc = win_desc = None
+        fs_selection = None
         if "OS/2" in t:
             o, ln = t["OS/2"]
+            if ln >= 64:
+                fs_selection = struct.unpack(">H", data[o + 62:o + 64])[0]
             if ln >= 78:
                 typo_asc, typo_desc = struct.unpack(">hh", data[o + 68:o + 72])
                 win_asc, win_desc = struct.unpack(">HH", data[o + 74:o + 78])
@@ -273,23 +276,45 @@ def extract_opentype_metrics(font_path):
             pass
 
         candidates = []
+        hhea_ratio = typo_ratio = None
         if asc or desc:
-            candidates.append(("hhea", (asc - desc) / float(upem)))
-        if typo_asc is not None and (typo_asc or typo_desc):
-            candidates.append(("OS/2-typo",
-                               (typo_asc - typo_desc) / float(upem)))
+            hhea_ratio = (asc - desc) / float(upem)
+        if typo_asc is not None and typo_asc > 0 and typo_desc is not None \
+                and typo_desc < 0:
+            typo_ratio = (typo_asc - typo_desc) / float(upem)
+
+        # Open Sans y otras traen un hhea inflado (asc/desc de caja de
+        # seguridad) que no es la caja tipográfica real: Fusion quedaría más
+        # chico. Si el binario pide USE_TYPO_METRICS o el hhea se aparta más
+        # del 10 % del typo, gana OS/2-typo.
+        prefer_typo = False
+        if typo_ratio and hhea_ratio:
+            use_typo = bool(fs_selection and (fs_selection & 0x80))
+            gap = abs(hhea_ratio - typo_ratio) > 0.10 * max(typo_ratio, 1e-6)
+            prefer_typo = use_typo or gap
+
+        order = ((("OS/2-typo", typo_ratio), ("hhea", hhea_ratio))
+                 if prefer_typo else
+                 (("hhea", hhea_ratio), ("OS/2-typo", typo_ratio)))
+        for table, ratio in order:
+            if ratio:
+                candidates.append((table, ratio))
         if win_asc is not None and (win_asc or win_desc):
             candidates.append(("OS/2-win", (win_asc + win_desc) / float(upem)))
 
         for table, ratio in candidates:
             if 0.8 <= ratio <= 1.6:
+                if table == "hhea":
+                    a, d = asc, desc
+                elif table == "OS/2-typo":
+                    a, d = typo_asc, typo_desc
+                else:
+                    a, d = win_asc, -win_desc
                 return {
                     "size_scale": round(ratio, 6),
                     "units_per_em": upem,
-                    "ascender": asc if table == "hhea" else
-                                (typo_asc if table == "OS/2-typo" else win_asc),
-                    "descender": desc if table == "hhea" else
-                                 (typo_desc if table == "OS/2-typo" else -win_desc),
+                    "ascender": a,
+                    "descender": d,
                     "table": table,
                     "xavg_char_width": xavg,
                     "number_of_h_metrics": nhm,
@@ -471,6 +496,13 @@ def auto_metrics(family, style=None):
     path = resolve_font_file(family, style)
     if not path:
         return None
+    if _norm(family) not in _norm(os.path.basename(path)):
+        res = resolve_family(family, style) or {}
+        if not (res.get("exact") and res.get("file") == path):
+            # fontconfig devolvió un sustituto (p. ej. Noto por Open Sans):
+            # sus métricas no son las de la fuente pedida
+            _AUTO_CACHE[key] = None
+            return None
     m = extract_opentype_metrics(path)
     if not m:
         return None

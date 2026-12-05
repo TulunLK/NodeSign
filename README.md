@@ -271,6 +271,36 @@ cercanos y satura en los extremos (≤10 px usa el punto de 10; ≥300 usa el de
 300). Se emite como `CharacterSpacing` en cada `TextPlus` (y en el `Template` de
 las macros de Reactor).
 
+### Guía rápida: calibrar una fuente nueva
+
+Cuando el diseño usa una fuente que la base no tiene medida, la app y la CLI lo
+avisan (`auto: Familia Estilo (métricas OpenType)`) y ofrecen el camino corto.
+En la app la sección **Calibración de fuentes** aparece sola y trae el desplegable
+«¿Cómo calibrar una fuente nueva? (Guía rápida)» con los mismos pasos.
+
+```bash
+# 1) comp de prueba con 5 tamaños (10/35/85/175/300 px)
+design2fusion --calibrate-font "Open Sans:Light" -o ./calibracion
+
+# 2) abrilo en Resolve, exportá un PNG 1920x1080 y medí
+design2fusion --measure-calibration ./calibracion/render.png --write-fonts
+
+# 3) o ajuste manual, si preferís a ojo
+design2fusion --set-font "Open Sans:Light" --size-scale 1.22 --font-tracking 0.97
+```
+
+Criterios del ajuste a ojo (botón **Manual…** en la app):
+
+| Lo que ves en Fusion | Qué cambiar |
+| --- | --- |
+| más chico que el diseño | **bajar** el factor (`size_scale`) ~0,03 |
+| más grande que el diseño | **subir** el factor ~0,03 |
+| más angosto | **subir** `CharacterSpacing` ~0,005 |
+| más ancho | **bajar** `CharacterSpacing` ~0,005 |
+
+Recordá la dirección: `Size = px / (alto × factor)`, así que un factor más grande
+hace el texto más chico.
+
 ### Calibración por par (diseño ↔ Fusion)
 
 La forma corta de calibrar: hacés el mismo texto en FigCraft y en Fusion con la
@@ -364,6 +394,12 @@ la variable `D2F_FONTS_JSON`) usa el esquema v2, por **familia → estilo**:
   pesos finos no baja de ahí (Roboto Thin medido 0,968) y sube hacia 0,977 en
   los Black. Si una entrada automática guardada viola el piso, se corrige sola
   al leerla (`tracking_version` 3).
+  Si la familia **no está instalada** y fontconfig sólo devuelve un sustituto
+  (por ejemplo Noto Sans cuando se pide Open Sans), esas métricas no se usan:
+  la fuente queda como «sin calibrar» para que no se guarden números de otra
+  tipografía. Si el archivo usa `USE_TYPO_METRICS` o si `hhea` difiere más de
+  un 10 % de `OS/2`, se prioriza el juego `typo` (en Open Sans, `hhea` infla la
+  caja a ~1,36 frente a ~1,20 de `typo`).
   Las entradas `manual`, `pair`, `pair-images` y las medidas nunca se tocan.
   Se sobrescribe con `--calibrate-pair`, `--calibrate-font` o el ajuste Manual.
   Desactivable con `D2F_NO_AUTO_FONTS=1`.

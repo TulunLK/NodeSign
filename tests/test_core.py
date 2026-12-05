@@ -1259,3 +1259,24 @@ class TrackingCurveTest(unittest.TestCase):
 
     def test_prioridad_funcion_simple(self):
         self.assertEqual(self.C.text_tracking(85, "Curva", "Regular"), 0.97)
+
+class CliGuideTest(unittest.TestCase):
+    def test_guia_de_calibracion_en_consola(self):
+        import contextlib
+        import io
+
+        from d2f import cli
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli._print_uncalibrated({
+                "auto_fonts": [{"family": "Open Sans", "style": "Light"}],
+                "uncalibrated_fonts": [],
+            })
+        out = buf.getvalue()
+        self.assertIn("estimadas", out)
+        self.assertIn('--calibrate-font "Open Sans:Light"', out)
+        self.assertIn("--measure-calibration", out)
+        self.assertIn("--write-fonts", out)
+        self.assertIn('--set-font "Open Sans:Light"', out)
+

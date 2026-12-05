@@ -16,7 +16,7 @@ HEAD, HHEA, OS2 = "head", "hhea", "OS/2"
 
 
 def _sfnt(upem=1000, asc=800, desc=-200, typo=(900, -100), win=(900, 200),
-          base=0, xavg=0):
+          base=0, xavg=0, fs_selection=0):
     """Binario SFNT mínimo con head, hhea y OS/2 (sin glyphs)."""
     head = bytearray(54)
     struct.pack_into(">I", head, 12, 0x5F0F3CF5)
@@ -26,6 +26,7 @@ def _sfnt(upem=1000, asc=800, desc=-200, typo=(900, -100), win=(900, 200),
     os2 = bytearray(96)
     struct.pack_into(">H", os2, 0, 4)
     struct.pack_into(">h", os2, 2, xavg)
+    struct.pack_into(">H", os2, 62, fs_selection)
     if typo is not None:
         struct.pack_into(">hh", os2, 68, *typo)
     if win is not None:
@@ -66,13 +67,34 @@ class OpenTypeMetricsTest(unittest.TestCase):
 
     def test_factor_mayor_que_uno(self):
         m = fonts.extract_opentype_metrics(
-            self._write(_sfnt(upem=1000, asc=968, desc=-251)))
+            self._write(_sfnt(upem=1000, asc=968, desc=-251,
+                              typo=(968, -251))))
         self.assertAlmostEqual(m["size_scale"], 1.219, places=6)
 
     def test_hhea_en_cero_cae_en_typo(self):
         m = fonts.extract_opentype_metrics(
             self._write(_sfnt(asc=0, desc=0, typo=(900, -100))))
         self.assertEqual(m["table"], "OS/2-typo")
+        self.assertEqual(m["size_scale"], 1.0)
+
+    def test_hhea_inflado_cae_en_typo(self):
+        # caso Open Sans: hhea 1.36 vs typo 1.20
+        m = fonts.extract_opentype_metrics(self._write(
+            _sfnt(asc=1160, desc=-200, typo=(1000, -200))))
+        self.assertEqual(m["table"], "OS/2-typo")
+        self.assertAlmostEqual(m["size_scale"], 1.2, places=6)
+        self.assertEqual(m["ascender"], 1000)
+
+    def test_flag_use_typo_metrics_prioriza_typo(self):
+        m = fonts.extract_opentype_metrics(self._write(
+            _sfnt(asc=800, desc=-200, typo=(1000, -100), fs_selection=0x80)))
+        self.assertEqual(m["table"], "OS/2-typo")
+        self.assertAlmostEqual(m["size_scale"], 1.1, places=6)
+
+    def test_diferencia_menor_al_diez_por_ciento_usa_hhea(self):
+        m = fonts.extract_opentype_metrics(self._write(
+            _sfnt(asc=800, desc=-200, typo=(850, -200))))
+        self.assertEqual(m["table"], "hhea")
         self.assertEqual(m["size_scale"], 1.0)
 
     def test_relacion_fuera_de_rango_devuelve_none(self):
@@ -202,8 +224,20 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
 class AutoTrackingTest(unittest.TestCase):
     """CharacterSpacing automático por estilo, desde las métricas del binario."""
+
+    def test_familia_no_instalada_no_usa_sustituto(self):
+        noto = "/usr/share/fonts/truetype/noto/NotoSans-Light.ttf"
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["D2F_FONTS_JSON"] = os.path.join(d, "vacio.json")
+            fontdb.invalidate()
+            fonts._AUTO_CACHE.clear()
+            with mock.patch("d2f.fonts.resolve_font_file", return_value=noto):
+                self.assertIsNone(fonts.auto_metrics("Open Sans", "Light"))
+                size = comp._text_size(100, 1920, 1080, "Open Sans", "Light")
+            self.assertEqual(size, round(100 / (1080 * 1.21), 6))
 
     def test_entrada_automatica_sin_tracking_toma_el_del_estilo(self):
         """Una entrada vieja sin `tracking` no debe quedar en 0,967 a ciegas."""

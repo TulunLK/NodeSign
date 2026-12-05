@@ -21,7 +21,8 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import calibrate_pair, missing_fonts, save_manual, save_pair
+    from .calib import (auto_fonts, calibrate_pair, measure, missing_fonts,
+                    save_fonts, save_manual, save_pair, write_calibration)
     from . import fontdb
     from .cli import convert, effect_choices
     from .comp import available_presets
@@ -29,7 +30,9 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import calibrate_pair, missing_fonts, save_manual, save_pair
+    from d2f.calib import (auto_fonts, calibrate_pair, measure,
+                       missing_fonts, save_fonts, save_manual, save_pair,
+                       write_calibration)
     from d2f import fontdb
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
@@ -613,6 +616,13 @@ class MainWindow(Adw.ApplicationWindow):
             self.cal_box.set_visible(False)
             return
         items = missing_fonts(manifest)
+        seen = {(i["family"].casefold(), (i.get("style") or "").casefold())
+                for i in items}
+        for i in auto_fonts(manifest):
+            key = (i["family"].casefold(), (i.get("style") or "").casefold())
+            if key not in seen:
+                items.append(dict(i, auto=True))
+                seen.add(key)
         if not items:
             self.cal_box.set_visible(False)
             return
@@ -621,23 +631,57 @@ class MainWindow(Adw.ApplicationWindow):
         title.set_halign(Gtk.Align.START)
         self.cal_box.append(title)
         hint = Gtk.Label(
-            label="Estas fuentes todavía no tienen factor guardado. Hacé el "
+            label="Estas fuentes no tienen una calibración verificada. Hacé el "
                   "mismo texto en Fusion con la misma fuente, elegí ese .comp "
                   "y se calcula solo.")
         hint.set_wrap(True)
         hint.set_halign(Gtk.Align.START)
         hint.add_css_class("dim-label")
         self.cal_box.append(hint)
+        self.cal_box.append(self.guide_expander())
         for it in items:
             self.cal_box.append(self.font_row(it, result))
         self.cal_box.set_visible(True)
 
+    def guide_expander(self):
+        """Guía rápida, siempre a mano: no hay que recordar comandos."""
+        exp = Gtk.Expander(label="¿Cómo calibrar una fuente nueva? "
+                                 "(Guía rápida)")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.set_margin_top(6)
+        box.set_margin_start(12)
+        pasos = [
+            ("Paso 1 · automático por imagen",
+             "Pulsá «Generar .comp de prueba», abrilo en Fusion y exportá un "
+             "PNG 1920×1080. Volvé y pulsá «Medir PNG…»: guarda el factor."),
+            ("Paso 2 · ajuste a ojo con «Manual…»",
+             "Si en Fusion salió más chico → bajá el factor (≈0,03; 1,25 → "
+             "1,22). Si salió más grande → subilo. Si salió más angosto → "
+             "subí CharacterSpacing (≈0,005); si salió más ancho → bajalo."),
+            ("Paso 3 · si querés exactitud total",
+             "Repetí el par diseño/Fusion con los dos PNG y usá "
+             "«Calibrar» (mide alto y ancho juntos)."),
+        ]
+        for titulo, texto in pasos:
+            t = Gtk.Label(label=titulo)
+            t.set_halign(Gtk.Align.START)
+            t.add_css_class("opt-label")
+            d = Gtk.Label(label=texto)
+            d.set_wrap(True)
+            d.set_halign(Gtk.Align.START)
+            d.add_css_class("dim-label")
+            box.append(t)
+            box.append(d)
+        exp.set_child(box)
+        return exp
+
     def font_row(self, it, result):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        label = Gtk.Label(label="%s %s · %s px · capa %r"
+        extra = " · estimada (OpenType)" if it.get("auto") else ""
+        label = Gtk.Label(label="%s %s · %s px · capa %r%s"
                           % (it["family"], it.get("style") or "",
                              ("%g" % it["px"]) if it["px"] else "?",
-                             it.get("layer") or "?"))
+                             it.get("layer") or "?", extra))
         label.set_halign(Gtk.Align.START)
         box.append(label)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -692,6 +736,89 @@ class MainWindow(Adw.ApplicationWindow):
         def on_manual(_b):
             self.manual_dialog(it, status)
 
+        gen = Gtk.Button(label="Generar .comp de prueba")
+        gen.set_tooltip_text("Comp con los 5 tamaños de calibración de esta "
+                             "fuente, para renderizar en Fusion")
+        meas = Gtk.Button(label="Medir PNG…")
+        meas.set_tooltip_text("Elegí el PNG exportado de ese comp en Resolve "
+                              "y guarda el factor automáticamente")
+
+        def on_gen(_b):
+            import re
+            gen.set_sensitive(False)
+            status.set_text("Generando comp de calibración…")
+            slug = re.sub(r"[^\w]+", "_",
+                          ("%s_%s" % (it["family"], it.get("style") or "")))
+            outdir = os.path.expanduser(
+                "~/.cache/design2fusion/calibracion/%s" % slug)
+
+            def work():
+                try:
+                    pairs = write_calibration(
+                        [(it["family"], it.get("style") or "Regular")], outdir)
+                    GLib.idle_add(done, pairs[0][0], None)
+                except Exception as e:  # noqa: BLE001
+                    GLib.idle_add(done, None, str(e))
+
+            def done(path, err):
+                gen.set_sensitive(True)
+                if err:
+                    status.set_text("Error: %s" % err)
+                    return
+                status.set_text("Comp listo: %s · abrilo en Resolve y exportá "
+                                "un PNG 1920x1080" % path)
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def on_meas(_b):
+            dialog = Gtk.FileDialog()
+            dialog.set_title("PNG renderizado desde Resolve")
+            filt = Gtk.FileFilter()
+            filt.set_name("Imagen PNG (*.png)")
+            filt.add_pattern("*.png")
+            dialog.set_default_filter(filt)
+
+            def picked(d, r):
+                try:
+                    path = d.open_finish(r).get_path()
+                except Exception:  # noqa: BLE001
+                    return
+                meas.set_sensitive(False)
+                status.set_text("Midiendo %s…" % os.path.basename(path))
+
+                def work():
+                    try:
+                        res = measure(path)
+                        v = (res.get("fonts") or {}).get(it["family"])
+                        if not v:
+                            raise RuntimeError("el PNG no coincide con la "
+                                               "calibración de esta fuente")
+                        fontdb.save(it["family"], it.get("style") or "Regular", {
+                            "size_scale": v["size_scale"],
+                            "tracking": sorted(v["tracking"].items()),
+                            "source": "measured-comp",
+                            "calibrated_at": __import__("datetime").date.today().isoformat(),
+                        })
+                        GLib.idle_add(done_m, v, None)
+                    except Exception as e:  # noqa: BLE001
+                        GLib.idle_add(done_m, None, str(e))
+
+                def done_m(v, err):
+                    meas.set_sensitive(True)
+                    if err:
+                        status.set_text("Error: %s" % err)
+                        return
+                    status.set_text("Medido: factor %.4f · %d tamaños"
+                                    % (v["size_scale"], len(v["tracking"])))
+                    GLib.timeout_add(1200, self.on_convert_clicked, None)
+
+                threading.Thread(target=work, daemon=True).start()
+
+            dialog.open(self, None, picked)
+
+        gen.connect("clicked", on_gen)
+        meas.connect("clicked", on_meas)
+
         pick.connect("clicked", on_pick)
         go.connect("clicked", on_cal)
         manual.connect("clicked", on_manual)
@@ -700,6 +827,10 @@ class MainWindow(Adw.ApplicationWindow):
         row.append(go)
         row.append(manual)
         box.append(row)
+        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row2.append(gen)
+        row2.append(meas)
+        box.append(row2)
         box.append(status)
         return box
 

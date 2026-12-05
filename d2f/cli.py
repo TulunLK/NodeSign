@@ -165,8 +165,21 @@ def _uncalibrated(manifest):
 def _print_uncalibrated(res):
     auto = res.get("auto_fonts") or []
     if auto:
-        print("auto    : %s (métricas OpenType)" % ", ".join(
-            "%s %s" % (f["family"], f.get("style") or "") for f in auto))
+        print("auto    : %s (métricas OpenType, estimadas)"
+              % ", ".join("%s %s" % (f["family"], f.get("style") or "")
+                          for f in auto))
+        print("          pueden quedar algo chicas o grandes; para dejarlas"
+              " exactas:")
+        for f in auto:
+            spec = "%s:%s" % (f["family"], f.get("style") or "Regular")
+            print('            1) design2fusion --calibrate-font "%s" -o '
+                  './calibracion' % spec)
+            print("            2) abrí el .comp en Resolve, exportá un PNG"
+                  " 1920x1080 y corré:")
+            print("               design2fusion --measure-calibration "
+                  "./calibracion/render.png --write-fonts")
+            print('            3) o ajuste rápido: design2fusion --set-font '
+                  '"%s" --size-scale <valor> --font-tracking <valor>' % spec)
     fonts = res.get("uncalibrated_fonts") or []
     if not fonts:
         return
