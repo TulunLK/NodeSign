@@ -22,7 +22,7 @@ from pathlib import Path
 try:
     from . import __version__
     from .calib import (auto_fonts, calibrate_pair, measure, missing_fonts,
-                    save_fonts, save_manual, save_pair, write_calibration)
+                    save_fonts, save_manual, save_pair, spec_for, write_calibration)
     from . import fontdb
     from .cli import convert, effect_choices
     from .comp import available_presets
@@ -32,7 +32,7 @@ except ImportError:
     __version__ = d2f.__version__
     from d2f.calib import (auto_fonts, calibrate_pair, measure,
                        missing_fonts, save_fonts, save_manual, save_pair,
-                       write_calibration)
+                       spec_for, write_calibration)
     from d2f import fontdb
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
@@ -755,7 +755,7 @@ class MainWindow(Adw.ApplicationWindow):
             def work():
                 try:
                     pairs = write_calibration(
-                        [(it["family"], it.get("style") or "Regular")], outdir)
+                        spec_for(it["family"], it.get("style")), outdir)
                     GLib.idle_add(done, pairs[0][0], None)
                 except Exception as e:  # noqa: BLE001
                     GLib.idle_add(done, None, str(e))

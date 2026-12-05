@@ -78,6 +78,23 @@ def pango_ink(family, style, text, px):
     return ink.width, ink.height
 
 
+def spec_for(family, style=None):
+    """Specs de una sola fuente/estilo para el comp de calificación.
+
+    La UI lo usa en lugar de armar la tupla a mano: nunca cae en las fuentes
+    de ejemplo.
+    """
+    return [(family, (style or "Regular").strip())]
+
+
+def _stem(chunk, n=None):
+    """calibracion_<Familia>_<Estilo>[@n], sin espacios ni símbolos raros."""
+    fam, sty = chunk[0] if chunk else ("fuente", "Regular")
+    base = "calibracion_%s_%s" % (re.sub(r"[^\w]+", "_", fam).strip("_"),
+                                  re.sub(r"[^\w]+", "_", sty or "Regular").strip("_"))
+    return base if not n else "%s_%d" % (base, n)
+
+
 def _rows(specs):
     rows = []
     for fam, sty in specs:
@@ -122,7 +139,7 @@ def write_calibration(specs, outdir):
         comp = ("{\n\tTools = ordered() {\n"
                 + "\n".join(tools) + "\n\t},\n\tActiveTool = %s\n}\n"
                 % lua_q(rows[0]["name"] if rows else "Fondo"))
-        stem = "calibracion" if len(chunks) == 1 else "calibracion_%d" % n
+        stem = _stem(chunk, n if len(chunks) > 1 else None)
         cpath = os.path.join(outdir, stem + ".comp")
         mpath = os.path.join(outdir, stem + ".json")
         with open(cpath, "w", encoding="utf-8") as f:
@@ -164,14 +181,28 @@ def measure(png_path, meta_path=None):
     from PIL import Image
     if not meta_path:
         d = os.path.dirname(png_path) or "."
-        cand = [os.path.splitext(png_path)[0] + ".json"]
-        cand += sorted(os.path.join(d, f) for f in os.listdir(d)
-                       if f.startswith("calibracion") and f.endswith(".json"))
-        meta_path = next((c for c in cand if os.path.isfile(c)), None)
-        if not meta_path:
-            raise FileNotFoundError("no encontré el .json de calibración "
-                                    "junto a %s (usá --calibration-meta)"
-                                    % png_path)
+        meta_path = os.path.splitext(png_path)[0] + ".json"
+        if not os.path.isfile(meta_path):
+            cands = sorted(os.path.join(d, f) for f in os.listdir(d)
+                           if f.startswith("calibracion") and f.endswith(".json"))
+            # el PNG puede llamarse distinto al comp: si su nombre contiene el
+            # del comp de calibración, ése es el .json correcto
+            base = os.path.basename(png_path)
+            relat = [c for c in cands
+                     if os.path.splitext(os.path.basename(c))[0] in base]
+            if len(relat) == 1:
+                meta_path = relat[0]
+            elif len(cands) == 1:
+                meta_path = cands[0]
+            elif not cands:
+                raise FileNotFoundError(
+                    "no encontré el .json de calibración junto a %s "
+                    "(usá --calibration-meta)" % png_path)
+            else:
+                raise FileNotFoundError(
+                    "hay varios .json de calibración junto a %s; indicá cuál "
+                    "con --calibration-meta:\n  %s"
+                    % (png_path, "\n  ".join(cands)))
     with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
     with Image.open(png_path) as src:

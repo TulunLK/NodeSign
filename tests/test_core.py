@@ -1,6 +1,7 @@
 """Tests sin FigCraft: solo emisión de .comp, kit y utilidades."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1095,6 +1096,36 @@ class PairImagesTest(unittest.TestCase):
             self.assertEqual(res["size_scale"], 1.1535)
             self.assertAlmostEqual(res["tracking"], 0.9769, places=3)
             self.assertEqual(res["measured"]["fusion_size_in_comp"], 0.092929)
+
+
+class CalibCompTest(unittest.TestCase):
+    """El comp de prueba debe ser de la fuente de la fila, no del ejemplo."""
+
+    def test_spec_for_usa_la_fila(self):
+        from d2f.calib import spec_for
+        self.assertEqual(spec_for("Open Sans", "Light"), [("Open Sans", "Light")])
+        self.assertEqual(spec_for("Lato", None), [("Lato", "Regular")])
+
+    def test_comp_solo_de_la_fuente_pedida(self):
+        from d2f.calib import write_calibration
+        with tempfile.TemporaryDirectory() as d:
+            pairs = write_calibration(
+                [("Open Sans", "Light")], d)
+            comp, meta = pairs[0]
+            name = os.path.basename(comp)
+            text = open(comp).read()
+            info = json.load(open(meta))
+        self.assertIn("Open_Sans_Light", name)
+        self.assertEqual(text.count("= TextPlus"), 5)
+        self.assertEqual(text.count("= Background"), 1)
+        self.assertEqual(set(re.findall(r'Font = Input \{ Value = "([^"]+)"',
+                                        text)), {"Open Sans"})
+        self.assertEqual(set(re.findall(r'Style = Input \{ Value = "([^"]+)"',
+                                        text)), {"Light"})
+        self.assertNotIn("Montserrat", text)
+        self.assertNotIn("Inter ", text)
+        self.assertEqual(sorted({r["px"] for r in info["rows"]}),
+                         [10.0, 35.0, 85.0, 175.0, 300.0])
 
 
 class UtilTest(unittest.TestCase):
