@@ -21,6 +21,9 @@ DEFAULT_USER_PATH = "~/.config/design2fusion/fonts.json"
 PREDEF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "data", "fonts_predefinidos.json")
 ANY_STYLE = "*"
+# CharacterSpacing por defecto para fuentes resueltas por metricas OpenType.
+# Medido con Roboto:Regular en Resolve 21 (2026-12).
+AUTO_TRACKING = 0.967
 
 _CACHE = {}
 
@@ -46,8 +49,42 @@ def _read(path):
         data = {}
     if not isinstance(data, dict):
         data = {}
+    if _fix_auto_tracking(data):
+        _persist_auto_tracking(path, data)
     _CACHE[path] = (mtime, data)
     return data
+
+
+def _fix_auto_tracking(data):
+    """Pone AUTO_TRACKING en las entradas del nivel automatico (no toca las calibradas)."""
+    changed = False
+    for styles in (data.get("fonts") or {}).values():
+        if not isinstance(styles, dict):
+            continue
+        for ent in styles.values():
+            if not isinstance(ent, dict):
+                continue
+            if ent.get("source") != "opentype-metrics":
+                continue
+            pts = ent.get("tracking")
+            if pts and all(abs(float(p[1]) - AUTO_TRACKING) < 1e-9 for p in pts):
+                continue
+            ent["tracking"] = ([[p[0], AUTO_TRACKING] for p in pts]
+                               if isinstance(pts, list) and pts
+                               else [[100.0, AUTO_TRACKING]])
+            changed = True
+    return changed
+
+
+def _persist_auto_tracking(path, data):
+    """Reescribe el archivo del usuario; la base incluida no se toca."""
+    try:
+        if os.path.abspath(path) != os.path.abspath(user_path()):
+            return
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+    except OSError:
+        pass
 
 
 def normalize(data):

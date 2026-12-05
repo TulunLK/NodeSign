@@ -165,7 +165,10 @@ def text_tracking(px, family=None, style=None):
     puntos; si no, se usa la curva general de Montserrat.
     """
     px = float(px or 17)
-    pts = font_calib(family, style).get("tracking")
+    cal = font_calib(family, style)
+    pts = cal.get("tracking")
+    if not pts and cal.get("source") == "opentype-metrics":
+        return fontdb.AUTO_TRACKING
     if pts:
         pts = sorted((float(a), float(b)) for a, b in pts)
         if len(pts) == 1:

@@ -912,17 +912,17 @@ class PairTest(unittest.TestCase):
         manifest = {"layers": [
             {"name": "A", "text": {"font_family": "Montserrat",
                                    "font_style": "Black", "font_size_px": 40}},
-            {"name": "B", "text": {"font_family": "Roboto",
+            {"name": "B", "text": {"font_family": "Lato",
                                    "font_style": "Regular", "font_size_px": 100}},
-            {"name": "C", "text": {"font_family": "Roboto",
+            {"name": "C", "text": {"font_family": "Lato",
                                    "font_style": "Regular", "font_size_px": 20}},
             {"name": "D", "text": {"font_family": "Inter",
                                    "font_style": "Regular", "font_size_px": 16}},
         ]}
         got = CAL.missing_fonts(manifest)
-        # Montserrat Black calibrada, Inter Regular viene en la base medida,
-        # Roboto no está: aparece una vez y con la primera capa.
-        self.assertEqual([g["family"] for g in got], ["Roboto"])
+        # Montserrat Black calibrada, Inter y Roboto vienen en la base medida,
+        # Lato no está: aparece una vez y con la primera capa.
+        self.assertEqual([g["family"] for g in got], ["Lato"])
         self.assertEqual(got[0]["layer"], "B")
 
     def test_fuentes_faltantes_por_estilo(self):

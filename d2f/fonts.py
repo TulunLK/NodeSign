@@ -313,6 +313,7 @@ def auto_metrics(family, style=None):
         from . import fontdb
         fontdb.save(family, style or fontdb.ANY_STYLE, {
             "size_scale": m["size_scale"],
+            "tracking": [[100.0, fontdb.AUTO_TRACKING]],
             "source": AUTO_SOURCE,
             "units_per_em": m["units_per_em"],
             "ascender": m["ascender"],

@@ -134,6 +134,39 @@ class AutoPriorityTest(unittest.TestCase):
             size = comp._text_size(100, 1920, 1080, "TestFamily", "Regular")
         self.assertEqual(size, round(100 / 1080, 6))
 
+    def test_roboto_predefinido_emite_967(self):
+        ent = fontdb.lookup("Roboto", "Regular")
+        self.assertEqual(ent["origin"], "predef")
+        self.assertEqual(ent["size_scale"], 1.1719)
+        self.assertEqual(comp.text_tracking(100, "Roboto", "Regular"), 0.967)
+        self.assertEqual(comp.text_tracking(105, "Roboto", "Regular"), 0.967)
+
+    def test_automatico_emite_967(self):
+        with mock.patch("d2f.fonts.resolve_font_file", return_value=self.path):
+            comp._text_size(100, 1920, 1080, "TestFamily", "Regular")
+        self.assertEqual(comp.text_tracking(100, "TestFamily", "Regular"), 0.967)
+
+    def test_migra_tracking_del_automatico(self):
+        with open(self.json, "w", encoding="utf-8") as f:
+            json.dump({"version": 2, "fonts": {"Vieja": {"Regular": {
+                "size_scale": 1.2, "tracking": [[100, 0.98]],
+                "source": "opentype-metrics"}}}}, f)
+        fontdb.invalidate()
+        self.assertEqual(fontdb.lookup("Vieja", "Regular")["tracking"],
+                         [[100.0, 0.967]])
+        with open(self.json, encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data["fonts"]["Vieja"]["Regular"]["tracking"],
+                         [[100.0, 0.967]])
+        # una entrada calibrada no se toca
+        with open(self.json, "w", encoding="utf-8") as f:
+            json.dump({"version": 2, "fonts": {"Buena": {"Regular": {
+                "size_scale": 1.17, "tracking": [[100, 0.9768]],
+                "source": "pair-images"}}}}, f)
+        fontdb.invalidate()
+        self.assertEqual(fontdb.lookup("Buena", "Regular")["tracking"],
+                         [[100, 0.9768]])
+
     def test_predefinido_gana_al_automatico(self):
         # Montserrat Black está medido en la base incluida: 1.16, no 1.219
         with mock.patch("d2f.fonts.resolve_font_file", return_value=self.path):

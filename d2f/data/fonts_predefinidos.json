@@ -34,6 +34,23 @@
     "source": "measured-images",
     "note": "Medido contra Fusion en Resolve 21, frame 1080p (2026-12)"
    }
+  },
+  "Roboto": {
+   "Regular": {
+    "size_scale": 1.1719,
+    "tracking": [
+     [
+      40,
+      0.967
+     ],
+     [
+      105,
+      0.967
+     ]
+    ],
+    "source": "measured-pair",
+    "note": "Size desde metricas OpenType; CharacterSpacing 0.967 medido en Resolve 21 (2026-12)"
+   }
   }
  }
 }
