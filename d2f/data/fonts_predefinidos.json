@@ -50,6 +50,38 @@
     ],
     "source": "measured-pair",
     "note": "Size desde metricas OpenType; CharacterSpacing 0.967 medido en Resolve 21 (2026-12)"
+   },
+   "Black": {
+    "size_scale": 1.201923,
+    "tracking": [
+     [
+      40,
+      0.9775
+     ],
+     [
+      105,
+      0.9775
+     ]
+    ],
+    "source": "measured-images",
+    "note": "Size y cs medidos contra referencia FigCraft (105 px, 1920x1080)"
+   }
+  },
+  "SF Pro Display": {
+   "Medium": {
+    "size_scale": 1.193359,
+    "tracking": [
+     [
+      40,
+      0.9849
+     ],
+     [
+      105,
+      0.9849
+     ]
+    ],
+    "source": "measured-images",
+    "note": "Size y cs medidos contra referencia FigCraft (105 px, 1920x1080)"
    }
   }
  }
