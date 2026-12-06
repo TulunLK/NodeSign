@@ -1522,6 +1522,22 @@ class FontStatusTest(unittest.TestCase):
         self.assertFalse(ok["visible"])
         self.assertTrue(ok["all_ok"])
 
+    def test_estilo_canonicalizado_sin_duplicar_ancho(self):
+        """'Roboto' + 'Condensed Thin' y 'Roboto Condensed' + 'Thin' son la
+        misma fuente: se reporta una vez y con el estilo sin el ancho."""
+        fontdb.save("Roboto Condensed", "Thin",
+                    {"size_scale": 1.17, "tracking": [[85, 0.967]],
+                     "source": "opentype-metrics"})
+        manifest = self._mixed(("Roboto", "Condensed Thin"),
+                               ("Roboto Condensed", "Thin"),
+                               ("Lato", "Condensed Bold"))
+        auto = CAL.auto_fonts(manifest)
+        self.assertEqual([(a["family"], a["style"]) for a in auto],
+                         [("Roboto Condensed", "Thin")])
+        got = CAL.missing_fonts(manifest)
+        self.assertEqual([(g["family"], g["style"]) for g in got],
+                         [("Lato Condensed", "Bold")])
+
     def test_dedupe_por_familia_y_estilo(self):
         m = self._mixed(("Repetida", "Bold"), ("Repetida", "Bold"))
         self.assertEqual(len(CAL.font_status(m)), 1)

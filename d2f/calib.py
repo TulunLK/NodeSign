@@ -741,7 +741,7 @@ def auto_fonts(manifest):
         if ent.get("source") != fonts.AUTO_SOURCE:
             continue
         seen.add(key)
-        out.append({"family": fam, "style": t.get("font_style"),
+        out.append({"family": fam, "style": style,
                     "px": t.get("font_size_px"), "layer": lay.get("name"),
                     "size_scale": ent.get("size_scale")})
     return out
@@ -765,7 +765,7 @@ def missing_fonts(manifest):
         if not fam or key in seen or not uncalibrated(fam, style):
             continue
         seen.add(key)
-        out.append({"family": fam, "style": t.get("font_style"),
+        out.append({"family": fam, "style": style,
                     "px": t.get("font_size_px"), "layer": lay.get("name"),
                     "content": t.get("content")})
     return out
