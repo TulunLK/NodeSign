@@ -33,6 +33,7 @@ try:
     from .cli import convert, effect_choices
     from .comp import available_presets
     from .settings import OUT_BASE
+    from .update import check_status, restart, run_update
 except ImportError:
     import d2f
     __version__ = d2f.__version__
@@ -46,6 +47,7 @@ except ImportError:
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
+    from d2f.update import check_status, restart, run_update
 
 # -----------------------------------------------------------------------------
 # Constantes y utilidades
@@ -344,13 +346,15 @@ class MainWindow(Adw.ApplicationWindow):
         version_box.add_css_class("version-bar")
         version_label = Gtk.Label(label=f"v{__version__}")
         version_label.add_css_class("version-label")
-        update_btn = Gtk.Button(label="Actualizar")
-        update_btn.add_css_class("btn-update")
-        update_btn.add_css_class("flat")
-        update_btn.connect("clicked", self.on_update_clicked)
+        self.update_btn = Gtk.Button(label="Actualizar")
+        self.update_btn.add_css_class("btn-update")
+        self.update_btn.add_css_class("flat")
+        self.update_btn.set_tooltip_text("Buscar actualizaciones en GitHub")
+        self.update_btn.connect("clicked", self.on_update_clicked)
         version_box.append(version_label)
-        version_box.append(update_btn)
+        version_box.append(self.update_btn)
         header.pack_end(version_box)
+        GLib.timeout_add(700, self._check_updates)
         main_box.append(header)
 
         # Content con scroll
@@ -1512,45 +1516,65 @@ class MainWindow(Adw.ApplicationWindow):
         # creación de la ventana, no acá (GTK4 no acepta present(parent)).
         dialog.present()
 
+    def _check_updates(self):
+        """Consulta GitHub en segundo plano al arrancar."""
+        def work():
+            st = check_status()
+            GLib.idle_add(self._update_ready, st)
+        threading.Thread(target=work, daemon=True).start()
+        return False  # one-shot
+
+    def _update_ready(self, st):
+        btn = getattr(self, "update_btn", None)
+        if btn is None:
+            return
+        if st.get("status") == "outdated":
+            btn.set_label("Actualizar")
+            btn.add_css_class("suggested-action")
+            sha = (st.get("remote") or "")[:7]
+            btn.set_tooltip_text("Hay una actualización disponible (%s)" % sha)
+        elif st.get("status") == "current":
+            btn.set_label("Al día")
+            btn.remove_css_class("suggested-action")
+            btn.set_sensitive(False)
+            btn.set_tooltip_text("design2fusion está actualizado")
+
     def on_update_clicked(self, _btn):
         if getattr(sys, "frozen", False):
             self.show_error("Actualización no disponible en modo ejecutable.")
             return
+        self.update_btn.set_sensitive(False)
+        self.update_btn.set_label("Actualizando…")
 
-        repo_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if not os.path.isdir(os.path.join(repo_dir, ".git")):
-            self.show_error("No es un repositorio git.")
-            return
+        def work():
+            ok, msg = run_update()
+            GLib.idle_add(self.on_update_done, ok, msg)
 
-        def run_git():
-            try:
-                result = subprocess.run(
-                    ["git", "-C", repo_dir, "pull", "--ff-only"],
-                    capture_output=True, text=True, timeout=180
-                )
-                msg = (result.stdout + result.stderr).strip() or "(sin salida)"
-                GLib.idle_add(self.on_update_done, result.returncode == 0, msg)
-            except Exception as e:
-                GLib.idle_add(self.on_update_done, False, str(e))
-
-        threading.Thread(target=run_git, daemon=True).start()
+        threading.Thread(target=work, daemon=True).start()
 
     def on_update_done(self, ok, msg):
-        if ok:
-            # Actualizar label de versión si cambió
-            pass
-            dialog = Adw.MessageDialog(
-                heading="Actualizado",
-                body=msg,
-            )
-        else:
-            dialog = Adw.MessageDialog(
-                heading="Error al actualizar",
-                body=msg,
-            )
-        dialog.add_response("ok", "OK")
-        dialog.present()  # GTK4: el padre se fija con set_transient_for
+        btn = getattr(self, "update_btn", None)
+        if btn is not None:
+            btn.set_sensitive(True)
+            btn.set_label("Actualizar")
+        if not ok:
+            dialog = Adw.MessageDialog(heading="Error al actualizar", body=msg)
+            dialog.add_response("ok", "OK")
+            dialog.present()
+            return
+        dialog = Adw.MessageDialog(
+            heading="Actualizado",
+            body=(msg + "\n\n¿Reiniciar design2fusion para usar la versión nueva?"),
+        )
+        dialog.add_response("later", "Después")
+        dialog.add_response("restart", "Reiniciar ahora")
+        dialog.set_default_response("restart")
+        dialog.connect("response", self._on_update_response)
+        dialog.present()
 
+    def _on_update_response(self, _dialog, response):
+        if response == "restart":
+            restart()
 
 # -----------------------------------------------------------------------------
 # Application class
