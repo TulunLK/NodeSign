@@ -89,6 +89,27 @@ def spec_for(family, style=None):
     return [(family, (style or "Regular").strip())]
 
 
+_BAD_PATH = re.compile(r'[\\/:*?"<>|]')
+
+
+def safe_frame_name(name):
+    """Nombre de frame apto para carpeta: sólo reemplaza caracteres inválidos."""
+    out = _BAD_PATH.sub("_", (name or "").strip()).strip(" .")
+    return out or "frame"
+
+
+def frame_dir_name(name, used=None):
+    """Subcarpeta del frame, desambiguando 'Nombre (2)' si `used` choca."""
+    base = safe_frame_name(name)
+    cand, i = base, 2
+    while used is not None and cand.casefold() in used:
+        cand = "%s (%d)" % (base, i)
+        i += 1
+    if used is not None:
+        used.add(cand.casefold())
+    return cand
+
+
 def _stem(chunk, n=None):
     """calibracion_<Familia>_<Estilo>[@n], sin espacios ni símbolos raros."""
     fam, sty = chunk[0] if chunk else ("fuente", "Regular")
@@ -736,7 +757,8 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
                 if not s["calibrated"]]
     wanted = {(f.casefold(), (st or "").casefold()) for f, st in only}
 
-    kit_dir = os.path.join(outdir, "Kit Calibracion")
+    frame_dir = frame_dir_name(fname)
+    kit_dir = os.path.join(outdir, "Kit Calibracion", frame_dir)
     os.makedirs(kit_dir, exist_ok=True)
     dest_png = os.path.join(kit_dir, "referencia_calibracion.png")
     if os.path.abspath(png_path) != os.path.abspath(dest_png):
@@ -763,7 +785,7 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
     comp = ("{\n\tTools = ordered() {\n"
             + "\n".join(tools)
             + "\n\t},\n\tActiveTool = \"%s\"\n}\n" % "Referencia")
-    path = os.path.join(kit_dir, "calibracion_%s.comp" % safe)
+    path = os.path.join(kit_dir, "calibracion_%s.comp" % safe_frame_name(fname))
     with open(path, "w", encoding="utf-8") as f:
         f.write(comp)
     return path

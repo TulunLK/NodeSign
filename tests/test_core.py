@@ -1580,9 +1580,9 @@ class OverlayKitTest(unittest.TestCase):
             png = os.path.join(d, "referencia_calibracion.png")
             open(png, "wb").close()
             comp = write_overlay_kit(m, png, d, only=[("SinCal", "Regular")])
-            kit = os.path.join(d, "Kit Calibracion")
+            kit = os.path.join(d, "Kit Calibracion", "Kit Demo")
             self.assertEqual(os.path.dirname(comp), kit)
-            self.assertTrue(comp.endswith("calibracion_Kit_Demo.comp"))
+            self.assertTrue(comp.endswith("calibracion_Kit Demo.comp"))
             kit_png = os.path.join(kit, "referencia_calibracion.png")
             self.assertTrue(os.path.isfile(kit_png))
             text = open(comp, encoding="utf-8").read()
@@ -1672,7 +1672,7 @@ class ConvertDirTest(unittest.TestCase):
                              make_kit=False, log=lambda *a: None)
             self.assertEqual(
                 res["outdir"],
-                os.path.join(os.path.abspath(d), "Diseño Convertido"))
+                os.path.join(os.path.abspath(d), "Diseño Convertido", "F"))
             self.assertTrue(os.path.isdir(res["outdir"]))
 
 
@@ -1683,3 +1683,21 @@ class KitHandlersTest(unittest.TestCase):
         from d2f.desktop_ui import MainWindow
         self.assertTrue(hasattr(MainWindow, "on_export_kit"))
         self.assertTrue(hasattr(MainWindow, "_kit_ready"))
+
+
+class FrameDirTest(unittest.TestCase):
+    """Nombres de carpeta por frame: saneado y desambiguación."""
+
+    def test_sanea_solo_caracteres_invalidos(self):
+        from d2f.calib import safe_frame_name
+        self.assertEqual(safe_frame_name("Fuente 1"), "Fuente 1")
+        self.assertEqual(safe_frame_name('a/b\\c:d*e?f"g<h>i|j'),
+                         "a_b_c_d_e_f_g_h_i_j")
+        self.assertEqual(safe_frame_name("   "), "frame")
+
+    def test_desambigua_repetidos(self):
+        from d2f.calib import frame_dir_name
+        used = set()
+        self.assertEqual(frame_dir_name("Lower Third", used), "Lower Third")
+        self.assertEqual(frame_dir_name("Lower Third", used), "Lower Third (2)")
+        self.assertEqual(frame_dir_name("Lower Third", used), "Lower Third (3)")
