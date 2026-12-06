@@ -584,6 +584,33 @@ def save_manual(family, style, size_scale, tracking=1.0, px=100.0,
     return fontdb.save(family, style, entry, path)
 
 
+def save_row_values(family, style, px, fusion_size, tracking, frame_height):
+    """Persiste una fila de Calibración manual con el factor calculado.
+
+    El Size de Fusion se mide contra el alto del frame: factor = px/(alto·Size).
+    """
+    fac = float(px) / (float(frame_height) * float(fusion_size))
+    save_manual(family, style, fac, tracking, px=px,
+                fusion_size=fusion_size, frame_height=frame_height)
+    return fac
+
+
+def row_action_label(okc):
+    """Texto del botón de acción de una fila de Calibración manual."""
+    return "Recalibrar" if okc else "Calibrar"
+
+
+def row_targets(rows):
+    """Filas que "Guardar todo" debe persistir.
+
+    Sólo las ya calibradas (por si se ajustaron valores) y las que el usuario
+    editó en esta sesión (`dirty`). Una fila sin calibrar con sus valores
+    estimados iniciales no se guarda: sería marcar como medida algo que no se
+    midió en Fusion.
+    """
+    return [r for r in rows if r.get("okc") or r.get("dirty")]
+
+
 def uncalibrated(family, style=None):
     """True si familia/estilo no está calibrada (usuario ni predefinida)."""
     return not fontdb.is_calibrated(family, style)

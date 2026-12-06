@@ -25,8 +25,9 @@ try:
     from .calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, banner_text,
                         source_label, auto_fonts,
                         calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
-                        design_rows, save_fonts, save_manual,
-                        save_pair, spec_for, write_calibration,
+                        design_rows, row_action_label, row_targets, save_fonts,
+                        save_manual,
+                        save_pair, save_row_values, spec_for, write_calibration,
                         write_overlay_kit)
     from .mcp import MCP
     from .model import export_layer
@@ -38,10 +39,13 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, auto_fonts,
+    from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, banner_text,
+                           source_label, auto_fonts,
                            calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
-                           design_rows, save_fonts, save_manual, save_pair,
-                           spec_for, write_calibration, write_overlay_kit)
+                           design_rows, row_action_label, row_targets, save_fonts,
+                           save_manual,
+                           save_pair, save_row_values, spec_for, write_calibration,
+                           write_overlay_kit)
     from d2f.mcp import MCP
     from d2f.model import export_layer
     from d2f import fontdb, fonts
@@ -1221,10 +1225,10 @@ class MainWindow(Adw.ApplicationWindow):
         # su ancho al final para que la cabecera no se corra a la izquierda
         header_grid.set_margin_end(14)
         col_groups = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
-                      for _ in range(8)]
+                      for _ in range(9)]
         for c, t in enumerate(("Fuente", "Estilo", "px diseño",
                                "Size (Fusion)", "Tracking", "Factor",
-                               "Estado")):
+                               "Estado", "Acción")):
             lab = Gtk.Label(label=t)
             lab.add_css_class("calib-head")
             # el título arranca sobre el borde izquierdo de su campo
@@ -1233,10 +1237,10 @@ class MainWindow(Adw.ApplicationWindow):
             lab.set_margin_start(4)
             header_grid.attach(lab, c, 0, 1, 1)
             col_groups[c].add_widget(lab)
-        # columna 7 = botón ×; el espaciador la hace del mismo ancho
+        # columna 8 = botón ×; el espaciador la hace del mismo ancho
         spacer = Gtk.Box()
-        header_grid.attach(spacer, 7, 0, 1, 1)
-        col_groups[7].add_widget(spacer)
+        header_grid.attach(spacer, 8, 0, 1, 1)
+        col_groups[8].add_widget(spacer)
         box.append(header_grid)
         sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
         sep.set_margin_top(2)
@@ -1257,7 +1261,7 @@ class MainWindow(Adw.ApplicationWindow):
             lab.set_halign(Gtk.Align.START)
             lab.set_xalign(0)
             lab.add_css_class("opt-label")
-            grid.attach(lab, 0, grid_row[0], 8, 1)
+            grid.attach(lab, 0, grid_row[0], 9, 1)
             grid_row[0] += 1
             headers.append(lab)
             header_items[lab] = []
@@ -1265,6 +1269,65 @@ class MainWindow(Adw.ApplicationWindow):
 
         def frame_h():
             return 1080.0 if ori.get_selected() == 0 else 1920.0
+
+        def badge_text(okc, installed):
+            if okc:
+                return "✓ Calibrada"
+            return ("⚠ Sin calibrar" if installed
+                    else "⚠ Sin calibrar · no instalada")
+
+        def paint(item):
+            """Sincroniza insignia y botón de la fila con su estado."""
+            okc = item["okc"]
+            b = item["badge"]
+            b.set_label(badge_text(okc, item["installed"]))
+            for cls in ("badge-ok", "badge-warn"):
+                b.remove_css_class(cls)
+            b.add_css_class("badge-ok" if okc else "badge-warn")
+            a = item["act"]
+            a.set_label(row_action_label(okc))
+            a.remove_css_class("flat")
+            a.remove_css_class("suggested-action")
+            a.add_css_class("flat" if okc else "suggested-action")
+            a.set_tooltip_text("Recalibrar sólo esta fuente" if okc
+                               else "Calibrar sólo esta fuente")
+
+        def refresh_banner():
+            mans = [m for m in (getattr(self, "_last_designs", None) or [])
+                    if m]
+            if not mans and self._last_manifest:
+                mans = [self._last_manifest]
+            if mans:
+                self.update_font_banner(mans)
+
+        def save_item(item):
+            """Guarda sólo esta fila, sin cerrar el diálogo."""
+            fam = item["fam"].get_text().strip()
+            if not fam:
+                st.set_text("Falta la familia")
+                return
+            style = item["sty"].get_text().strip() or "Regular"
+            size = item["size"].get_value()
+            if size <= 0:
+                st.set_text("%s %s: Size inválido" % (fam, style))
+                return
+            try:
+                fac = save_row_values(fam, style, item["px"].get_value(),
+                                      size, item["tr"].get_value(), frame_h())
+            except Exception as e:  # noqa: BLE001
+                st.set_text("%s %s: %s" % (fam, style, e))
+                return
+            item["dirty"] = False
+            item["installed"] = fonts.style_installed(fam, style)
+            item["okc"] = True
+            paint(item)
+            st.set_text("Guardado: %s %s · Size %.6g · factor %.4f"
+                        % (fam, style, size, fac))
+            if status is not None:
+                status.set_text("Calibrado a mano: %s %s" % (fam, style))
+            refresh_banner()
+            if only_chk.get_active():
+                apply_filter()
 
         def refresh_factors():
             for item in rows:
@@ -1310,37 +1373,45 @@ class MainWindow(Adw.ApplicationWindow):
             fac.add_css_class("dim-label")
             ent = fontdb.lookup(fam0, style0) if fam0 else {}
             okc = ent.get("source") in VERIFIED_SOURCES
-            badge = Gtk.Label(label="✓ Calibrada" if okc else "⚠ Sin calibrar")
+            installed = fonts.style_installed(fam0, style0)
+            badge = Gtk.Label(label="")
             badge.add_css_class("badge-ok" if okc else "badge-warn")
-            if not okc and not fonts.style_installed(fam0, style0):
-                badge.set_label("⚠ Sin calibrar · no instalada")
             if self._style_manager and self._style_manager.get_dark():
                 badge.add_css_class("dark")
             if not hasattr(self, "_badges"):
                 self._badges = []
             self._badges.append((badge, okc))
+            act = Gtk.Button()
+            act.set_tooltip_text("Calibrar sólo esta fuente")
             delb = Gtk.Button(label="×")
             delb.set_tooltip_text("Quitar esta fuente")
             row_i = grid_row[0]
             grid_row[0] += 1
             for c, w in enumerate((fam, sty, spx, ssz, tr, fac, badge,
-                                   delb)):
+                                   act, delb)):
                 grid.attach(w, c, row_i, 1, 1)
                 col_groups[c].add_widget(w)
             item = {"grid": grid, "row": row_i, "fam": fam, "sty": sty,
                     "px": spx, "size": ssz, "tr": tr, "fac": fac,
-                    "badge": badge, "okc": okc, "header": cur_header[0],
-                    "widgets": (fam, sty, spx, ssz, tr, fac, badge, delb)}
+                    "badge": badge, "act": act, "installed": installed,
+                    "dirty": False, "okc": okc, "header": cur_header[0],
+                    "widgets": (fam, sty, spx, ssz, tr, fac, badge, act,
+                                delb)}
+            paint(item)
             rows.append(item)
             if cur_header[0] is not None:
                 header_items[cur_header[0]].append(item)
             spx.connect("value-changed", lambda _s: refresh_factors())
             ssz.connect("value-changed", lambda _s: refresh_factors())
+            for w in (spx, ssz, tr):
+                w.connect("value-changed",
+                          lambda _s, it=item: it.__setitem__("dirty", True))
+            act.connect("clicked", lambda _b, it=item: save_item(it))
 
             def remove(_b):
                 if item in rows:
                     rows.remove(item)
-                for w in (fam, sty, spx, ssz, tr, fac, badge, delb):
+                for w in (fam, sty, spx, ssz, tr, fac, badge, act, delb):
                     grid.remove(w)
 
             delb.connect("clicked", remove)
@@ -1429,6 +1500,8 @@ class MainWindow(Adw.ApplicationWindow):
         cancel = Gtk.Button(label="Cancelar")
         ok = Gtk.Button(label="Guardar todo")
         ok.add_css_class("suggested-action")
+        ok.set_tooltip_text("Guarda las filas ya calibradas y las que "
+                            "editaste en esta sesión; no toca las estimadas")
         actions.append(cancel)
         actions.append(ok)
         box.append(actions)
@@ -1440,7 +1513,13 @@ class MainWindow(Adw.ApplicationWindow):
         def save(_b):
             h = frame_h()
             done, errs = [], []
-            for item in list(rows):
+            targets = row_targets(rows)
+            if not targets:
+                st.set_text("No hay cambios para guardar: las filas «⚠ Sin "
+                            "calibrar» siguen con sus valores estimados. "
+                            "Usá «Calibrar» en la fila que mediste en Fusion.")
+                return
+            for item in targets:
                 fam = item["fam"].get_text().strip()
                 if not fam:
                     continue
@@ -1450,10 +1529,13 @@ class MainWindow(Adw.ApplicationWindow):
                 if size <= 0:
                     errs.append("%s %s: Size inválido" % (fam, style))
                     continue
-                fac = px / (h * size)
                 try:
-                    save_manual(fam, style, fac, item["tr"].get_value(),
-                                px=px, fusion_size=size, frame_height=h)
+                    fac = save_row_values(fam, style, px, size,
+                                          item["tr"].get_value(), h)
+                    item["dirty"] = False
+                    item["okc"] = True
+                    item["installed"] = fonts.style_installed(fam, style)
+                    paint(item)
                     done.append("%s %s · Size %.6g · factor %.3f"
                                 % (fam, style, size, fac))
                 except Exception as e:  # noqa: BLE001
@@ -1467,10 +1549,10 @@ class MainWindow(Adw.ApplicationWindow):
             st.set_text(msg)
             if status is not None and done:
                 status.set_text("Calibrado a mano: " + ", ".join(done))
+            if done:
+                refresh_banner()
             if errs:
                 return
-            if self._last_manifest:
-                self.update_font_banner(self._last_manifest)
             GLib.timeout_add(900, close)
             GLib.timeout_add(1200, self.on_convert_clicked, None)
 
