@@ -336,9 +336,21 @@ class MainWindow(Adw.ApplicationWindow):
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_content(main_box)
 
-        # Header bar (Adw)
+        # Header bar (Adw): versión + Actualizar arriba a la derecha
         header = Adw.HeaderBar()
         header.set_title_widget(Gtk.Label(label="design2fusion"))
+        version_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                              spacing=12)
+        version_box.add_css_class("version-bar")
+        version_label = Gtk.Label(label=f"v{__version__}")
+        version_label.add_css_class("version-label")
+        update_btn = Gtk.Button(label="Actualizar")
+        update_btn.add_css_class("btn-update")
+        update_btn.add_css_class("flat")
+        update_btn.connect("clicked", self.on_update_clicked)
+        version_box.append(version_label)
+        version_box.append(update_btn)
+        header.pack_end(version_box)
         main_box.append(header)
 
         # Content con scroll
@@ -365,23 +377,8 @@ class MainWindow(Adw.ApplicationWindow):
         subtitle = Gtk.Label(label="Figma · Penpot · FigCraft → nodos de Fusion (DaVinci Resolve)")
         subtitle.add_css_class("main-subtitle")
 
-        version_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        version_box.set_halign(Gtk.Align.CENTER)
-        version_box.add_css_class("version-bar")
-
-        version_label = Gtk.Label(label=f"v{__version__}")
-        version_label.add_css_class("version-label")
-
-        update_btn = Gtk.Button(label="Actualizar")
-        update_btn.add_css_class("btn-update")
-        update_btn.connect("clicked", self.on_update_clicked)
-
-        version_box.append(version_label)
-        version_box.append(update_btn)
-
         title_box.append(title)
         title_box.append(subtitle)
-        title_box.append(version_box)
         content.append(title_box)
 
         # Drop zone
