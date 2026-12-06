@@ -6,6 +6,7 @@ compararlo con lo que renderiza Fusion (ver d2f/calib.py).
 """
 import json
 import os
+import shutil
 import struct
 import subprocess
 import time
@@ -676,3 +677,37 @@ def auto_metrics(family, style=None):
         pass
     _AUTO_CACHE[key] = m
     return m
+
+
+FONTS_DEST = "~/.local/share/fonts"
+
+
+def install_font_files(paths, dest=None):
+    """Copia .ttf/.otf/.ttc a la carpeta de fuentes y refresca la caché.
+
+    Devuelve la lista de destinos copiados. Los archivos que no son fuentes
+    se ignoran. `fc-cache -f` se ejecuta a nivel usuario (sin sudo).
+    """
+    dest = os.path.expanduser(dest or FONTS_DEST)
+    os.makedirs(dest, exist_ok=True)
+    copied = []
+    for src in paths or []:
+        src = os.path.expanduser(str(src))
+        if not src.lower().endswith((".ttf", ".otf", ".ttc")):
+            continue
+        if not os.path.isfile(src):
+            continue
+        target = os.path.join(dest, os.path.basename(src))
+        if os.path.abspath(src) != os.path.abspath(target):
+            shutil.copy2(src, target)
+        copied.append(target)
+    if copied:
+        try:
+            subprocess.run(["fc-cache", "-f", dest],
+                           capture_output=True, text=True)
+        except OSError:
+            pass
+        global _SYSTEM_INDEX, _SCAN_DONE
+        _SYSTEM_INDEX = None
+        _SCAN_DONE = False
+    return copied

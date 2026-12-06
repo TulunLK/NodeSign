@@ -432,6 +432,18 @@ class MainWindow(Adw.ApplicationWindow):
             "superpuestos para comparar en Fusion")
         self.kit_btn.connect("clicked", self.on_export_kit)
         self.font_banner.append(self.kit_btn)
+
+        self.install_btn = Gtk.Button(label="Instalar fuente…")
+        self.install_btn.set_visible(False)
+        self.install_btn.set_tooltip_text(
+            "Copia .ttf/.otf a ~/.local/share/fonts y refresca fc-cache")
+        self.install_btn.connect("clicked", self.on_install_fonts_dialog)
+        self.font_banner.append(self.install_btn)
+
+        self.restart_btn = Gtk.Button(label="Reiniciar app ahora")
+        self.restart_btn.set_visible(False)
+        self.restart_btn.connect("clicked", self.on_restart_app)
+        self.font_banner.append(self.restart_btn)
         content.append(self.font_banner)
         self._font_missing = []
 
@@ -633,6 +645,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._font_missing = [s for s in st if not s["calibrated"]]
         self.font_banner.remove_css_class("font-ok")
         self.font_banner.remove_css_class("font-warn")
+        self.install_btn.set_visible(False)
+        self.restart_btn.set_visible(False)
         if not st:
             self.font_banner.set_visible(False)
             return
@@ -641,6 +655,7 @@ class MainWindow(Adw.ApplicationWindow):
             if not s.get("installed"):
                 base += " (no instalada en el sistema — instalá el .ttf "                        "para verla en Fusion)"
             return base
+        falta_instalar = has_missing_system_fonts(st)
         ok = [name(s) for s in st if s["calibrated"]]
         missing = [name(s) for s in self._font_missing]
         if not missing:
@@ -664,8 +679,73 @@ class MainWindow(Adw.ApplicationWindow):
             self.font_banner_btn.set_label("Calibrar ahora…")
             self.font_banner_btn.set_visible(True)
             self.kit_btn.set_visible(True)
+        self.install_btn.set_visible(bool(missing) and falta_instalar)
         self.font_banner_label.set_text(msg)
         self.font_banner.set_visible(True)
+
+    def on_install_fonts_dialog(self, _btn=None):
+        """Elige .ttf/.otf, los copia a ~/.local/share/fonts y refresca."""
+        dest = os.path.expanduser("~/.local/share/fonts")
+        os.makedirs(dest, exist_ok=True)
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Seleccionar archivos de fuente (.ttf / .otf) "
+                         "para instalar")
+        f = Gtk.FileFilter()
+        f.set_name("Fuentes")
+        for pat in ("*.ttf", "*.otf", "*.ttc"):
+            f.add_pattern(pat)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(f)
+        dialog.set_filters(filters)
+
+        def picked(d, res):
+            try:
+                files = d.open_multiple_finish(res)
+            except GLib.Error:
+                return  # cancelar
+            paths = [files.get_item(i).get_path()
+                     for i in range(files.get_n_items())]
+            self._install_busy = True
+            self.install_btn.set_sensitive(False)
+
+            def work():
+                err = None
+                try:
+                    copied = fonts.install_font_files(paths)
+                    # intento global opcional (pkexec pide contraseña gráfica)
+                    try:
+                        subprocess.run(
+                            ["pkexec", "sh", "-c",
+                             'cp -r "$1"/* /usr/share/fonts/ && fc-cache -fv',
+                             "_", dest], capture_output=True, text=True)
+                    except Exception:
+                        pass
+                    if not copied:
+                        err = "No se copió ningún archivo de fuente válido."
+                except Exception as e:
+                    err = str(e)
+                GLib.idle_add(self._install_ready, err)
+
+            threading.Thread(target=work, daemon=True).start()
+
+        dialog.open_multiple(self, None, picked)
+
+    def _install_ready(self, err=None):
+        self.install_btn.set_sensitive(True)
+        if err:
+            self.font_banner_label.set_text("⚠ No se pudo instalar: %s" % err)
+            return False
+        self.font_banner.remove_css_class("font-warn")
+        self.font_banner.add_css_class("font-ok")
+        self.font_banner_label.set_text(
+            "✓ Fuente(s) instalada(s) correctamente. Reiniciá design2fusion "
+            "(y DaVinci Resolve si está abierto) para que detecte los cambios.")
+        self.restart_btn.set_visible(True)
+        self.install_btn.set_visible(False)
+        return False
+
+    def on_restart_app(self, _btn=None):
+        os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def on_calibrar_faltantes(self, _btn=None):
         only = [(s["family"], s.get("style") or "Regular")

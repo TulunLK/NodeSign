@@ -602,6 +602,11 @@ def font_status(manifest):
     return out
 
 
+def has_missing_system_fonts(status):
+    """True si alguna fuente del diseño no está instalada en el sistema."""
+    return any(not s.get("installed", True) for s in status or [])
+
+
 def auto_fonts(manifest):
     """Pares familia/estilo resueltos por métricas OpenType (no bloqueantes)."""
     seen, out = set(), []

@@ -421,3 +421,45 @@ class SystemScanTest(unittest.TestCase):
             F.ensure_system_scan()
             F.ensure_system_scan()
         self.assertEqual(run.call_count, 1)
+
+
+class InstallFontsTest(unittest.TestCase):
+    """Copia de fuentes a una carpeta destino y flag de fuentes faltantes."""
+
+    def test_copia_ttf_y_ignora_no_fuentes(self):
+        src = tempfile.mkdtemp(prefix="d2f-fsrc-")
+        dst = tempfile.mkdtemp(prefix="d2f-fdst-")
+        self.addCleanup(shutil.rmtree, src, True)
+        self.addCleanup(shutil.rmtree, dst, True)
+        ttf = os.path.join(src, "Roboto-ExtraLight.ttf")
+        txt = os.path.join(src, "notas.txt")
+        for p in (ttf, txt):
+            with open(p, "wb") as f:
+                f.write(b"\0\0\1\0")
+        with mock.patch.object(F.subprocess, "run") as run:
+            copied = F.install_font_files([ttf, txt], dest=dst)
+        self.assertEqual(len(copied), 1)
+        self.assertTrue(os.path.isfile(os.path.join(dst, "Roboto-ExtraLight.ttf")))
+        self.assertFalse(os.path.exists(os.path.join(dst, "notas.txt")))
+        self.assertEqual(run.call_count, 1)  # fc-cache
+
+    def test_carpeta_destino_se_crea(self):
+        src = tempfile.mkdtemp(prefix="d2f-fsrc2-")
+        self.addCleanup(shutil.rmtree, src, True)
+        ttf = os.path.join(src, "X.otf")
+        with open(ttf, "wb") as f:
+            f.write(b"OTTO")
+        dst = os.path.join(src, "nueva", "fonts")
+        with mock.patch.object(F.subprocess, "run"):
+            copied = F.install_font_files([ttf], dest=dst)
+        self.assertTrue(os.path.isdir(dst))
+        self.assertEqual(len(copied), 1)
+
+    def test_flag_fuentes_faltantes(self):
+        from d2f.calib import has_missing_system_fonts
+        self.assertFalse(has_missing_system_fonts([]))
+        self.assertFalse(has_missing_system_fonts(
+            [{"installed": True}, {"installed": True}]))
+        self.assertTrue(has_missing_system_fonts(
+            [{"installed": True}, {"installed": False}]))
+        self.assertTrue(has_missing_system_fonts([{"family": "X"}]) is False)
