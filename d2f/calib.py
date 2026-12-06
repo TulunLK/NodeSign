@@ -736,6 +736,7 @@ def analyze_designs(src, frame=None, page=None, scale=1.0):
                  write_roots=(tmp,)) as m:
             for fr in frames:
                 manifest, _w = build_manifest(m, path, fr, tmp, scale=scale)
+                manifest["frame"]["name"] = fr.get("name")
                 out.append(manifest)
         return out
 
