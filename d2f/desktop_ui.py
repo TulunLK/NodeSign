@@ -23,11 +23,10 @@ from pathlib import Path
 try:
     from . import __version__
     from .calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, auto_fonts,
-                        calibrate_pair, font_status, measure, missing_fonts,
+                        calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                         design_rows, save_fonts, save_manual,
                         save_pair, spec_for, write_calibration,
                         write_overlay_kit)
-    from .convert import run_cli
     from .mcp import MCP
     from .model import export_layer
     from . import fontdb, fonts
@@ -38,10 +37,9 @@ except ImportError:
     import d2f
     __version__ = d2f.__version__
     from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, auto_fonts,
-                           calibrate_pair, font_status, measure, missing_fonts,
+                           calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                            design_rows, save_fonts, save_manual, save_pair,
                            spec_for, write_calibration, write_overlay_kit)
-    from d2f.convert import run_cli
     from d2f.mcp import MCP
     from d2f.model import export_layer
     from d2f import fontdb, fonts
@@ -820,24 +818,7 @@ class MainWindow(Adw.ApplicationWindow):
                 tmp = None
                 try:
                     tmp = tempfile.mkdtemp(prefix="d2f-kit-")
-                    run_cli("export", src, "--out", tmp,
-                            "--format", "png", "--scale", "1")
-                    pngs = sorted(Path(tmp).glob("*.png"))
-                    if not pngs:
-                        raise RuntimeError(
-                            "figcraft-cli no exportó ningún PNG")
-                    norm = lambda x: re.sub(r"[^\w]+", "", x or "").lower()
-                    comps = []
-                    for man in designs:
-                        fname = ((man.get("frame") or {}).get("name")
-                                 or (man.get("source") or {}).get("frame_name")
-                                 or "")
-                        pick = next(
-                            (p for p in pngs
-                             if norm(fname) and norm(fname) in norm(p.stem)),
-                            pngs[0] if len(designs) == 1 else pngs[len(comps)])
-                        comps.append(
-                            write_overlay_kit(man, str(pick), folder))
+                    comps = export_kit_frames(src, designs, folder, tmp)
                     GLib.idle_add(self._kit_ready, comps, folder, None)
                 except Exception as exc:  # noqa: BLE001
                     GLib.idle_add(self._kit_ready, None, folder, str(exc))

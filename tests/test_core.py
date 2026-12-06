@@ -1631,6 +1631,44 @@ class OverlayKitTest(unittest.TestCase):
         self.assertNotIn("= Merge", text)
         self.assertNotIn("SourceOp", text)
 
+class KitFramesTest(unittest.TestCase):
+    """El kit exporta el PNG de cada frame, no siempre el del primero."""
+
+    def test_un_png_por_frame_con_node(self):
+        from d2f import calib as CAL
+        tmp = tempfile.mkdtemp(prefix="d2f-kitfr-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        designs = [
+            {"frame": {"name": "Frame A"},
+             "source": {"frame_id": "11", "frame_name": "Frame A"}},
+            {"frame": {"name": "Frame B - Condensed"},
+             "source": {"frame_id": "22",
+                        "frame_name": "Frame B - Condensed"}},
+        ]
+        calls = []
+
+        def fake_run(*args):
+            out = args[args.index("--out") + 1]
+            calls.append(list(args))
+            open(os.path.join(out, "export.png"), "wb").close()
+
+        wrote = []
+
+        def fake_write(man, png, folder):
+            wrote.append((man["frame"]["name"], png, folder))
+            return os.path.join(folder, man["frame"]["name"] + ".comp")
+
+        CAL.export_kit_frames("/d/f.figcraft", designs, "/kit", tmp,
+                              run=fake_run, write=fake_write)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][calls[0].index("--node") + 1], "11")
+        self.assertEqual(calls[1][calls[1].index("--node") + 1], "22")
+        self.assertTrue(wrote[0][1].startswith(os.path.join(tmp, "f00")))
+        self.assertTrue(wrote[1][1].startswith(os.path.join(tmp, "f01")))
+        self.assertNotEqual(wrote[0][1], wrote[1][1])
+        self.assertEqual(wrote[1][0], "Frame B - Condensed")
+
+
 class ConvertDirTest(unittest.TestCase):
     """Convertir deja todo dentro de la subcarpeta «Diseño Convertido»."""
 

@@ -796,6 +796,38 @@ def analyze_design(src, frame=None, page=None, scale=1.0):
         return manifest
 
 
+def export_kit_frames(src, designs, folder, tmpdir, run=None,
+                       write=None):
+    """Exporta el PNG de CADA frame y arma su kit correspondiente.
+
+    Cada frame se exporta por separado con ``--node <frame_id>``: si se
+    exporta el diseño entero, figcraft-cli escribe un PNG por frame y el
+    kit del segundo frame terminaba apuntando al PNG del primero.
+    """
+    import os
+    from pathlib import Path
+    if run is None:
+        from .convert import run_cli as run
+    if write is None:
+        write = write_overlay_kit
+    comps = []
+    for idx, man in enumerate(designs):
+        fid = str(((man.get("source") or {}).get("frame_id")) or "")
+        sub = os.path.join(tmpdir, "f%02d" % idx)
+        os.makedirs(sub, exist_ok=True)
+        args = ["export", src, "--out", sub,
+                "--format", "png", "--scale", "1"]
+        if fid:
+            args += ["--node", fid]
+        run(*args)
+        pngs = sorted(Path(sub).glob("*.png"))
+        if not pngs:
+            raise RuntimeError(
+                "figcraft-cli no exportó el PNG del frame %r" % (fid or idx))
+        comps.append(write(man, str(pngs[0]), folder))
+    return comps
+
+
 def write_overlay_kit(manifest, png_path, outdir, only=None):
     """Comp de calibración: la referencia del diseño debajo y, encima, sólo
     los textos cuyas fuentes/estilos no están calibradas.
