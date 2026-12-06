@@ -476,6 +476,7 @@ class MainWindow(Adw.ApplicationWindow):
         # Options container
         options_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
 
+        adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         opts_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
 
         frame_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -513,7 +514,7 @@ class MainWindow(Adw.ApplicationWindow):
         anim_box.append(anim_label)
         anim_box.append(self.anim_dd)
         opts_box.append(anim_box)
-        options_container.append(opts_box)
+        adv_box.append(opts_box)
 
         # Efectos de capa (macros de Reactor)
         opts_box2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
@@ -539,7 +540,13 @@ class MainWindow(Adw.ApplicationWindow):
         vonk_box.append(vonk_label)
         vonk_box.append(self.vonk_check)
         opts_box2.append(vonk_box)
-        options_container.append(opts_box2)
+        adv_box.append(opts_box2)
+
+        adv = Gtk.Expander(label="Opciones avanzadas")
+        adv.set_expanded(False)
+        adv.set_child(adv_box)
+        options_container.append(adv)
+        self.adv_expander = adv
 
         # Output directory selector
         out_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
