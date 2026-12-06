@@ -22,12 +22,17 @@
 
 ## Vista previa
 
-| Antes (diseño) / después (Fusion) | App de escritorio | Calibración manual |
-| --- | --- | --- |
-| [`docs/images/hero-before-after.png`](docs/images/hero-before-after.png) | [`docs/images/app-main.png`](docs/images/app-main.png) | [`docs/images/app-calibration-modal.png`](docs/images/app-calibration-modal.png) |
+| App de escritorio | Calibración manual |
+| --- | --- |
+| [![Ventana principal de design2fusion](docs/images/app-main.png)](docs/images/app-main.png) | [![Diálogo de Calibración manual](docs/images/app-calibration-modal.png)](docs/images/app-calibration-modal.png) |
 
-> Las capturas viven en `docs/images/`. Si el archivo todavía no está, el enlace
-> queda listo para cuando lo agregues (no rompe la lectura del README).
+<p align="center">
+  <em>Izquierda: la ventana principal con el diagnóstico de fuentes por frame y
+  el Kit de Calibración en un clic. Derecha: «Calibración manual» con el Size de
+  Fusion, el tracking y el factor calculado en vivo.</em>
+</p>
+
+> El hueco para el antes/después está reservado en `docs/images/hero-before-after.png`.
 
 ---
 
