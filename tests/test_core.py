@@ -1824,3 +1824,20 @@ class BannerGroupsTest(unittest.TestCase):
         self.assertEqual([s["family"] for s in groups[0]["calibrated"]],
                          ["Calibrada"])
         self.assertEqual(groups[1]["missing"], [])
+
+
+class FilterGroupsTest(unittest.TestCase):
+    def test_oculta_calibradas_y_cabeceras_vacias(self):
+        groups = [
+            {"name": "Fuente 1", "rows": [
+                {"family": "A", "style": "Regular", "calibrated": True},
+                {"family": "B", "style": "Bold", "calibrated": False}]},
+            {"name": "Fuente 2 - Condensed", "rows": [
+                {"family": "C", "style": "Light", "calibrated": True}]},
+        ]
+        out = CAL.filter_calibration_groups(groups, only_missing=True)
+        self.assertEqual([g["name"] for g in out], ["Fuente 1"])
+        self.assertEqual([r["family"] for r in out[0]["rows"]], ["B"])
+        full = CAL.filter_calibration_groups(groups, only_missing=False)
+        self.assertEqual(len(full), 2)
+        self.assertEqual(sum(len(g["rows"]) for g in full), 3)

@@ -608,6 +608,22 @@ def banner_groups(manifests):
     return out
 
 
+def filter_calibration_groups(groups, only_missing=True):
+    """Filtra filas ya calibradas y descarta cabeceras de frame vacías.
+
+    `groups` es [{name, rows}] con rows que traen `calibrated`; devuelve la
+    misma forma para el filtro «Mostrar solo sin calibrar» de la UI.
+    """
+    out = []
+    for g in groups:
+        rows = list(g.get("rows") or [])
+        if only_missing:
+            rows = [r for r in rows if not r.get("calibrated")]
+        if rows:
+            out.append({"name": g.get("name"), "rows": rows})
+    return out
+
+
 def banner_state(status):
     """Resumen para el banner: visible si hay alguna fuente sin calibrar.
 

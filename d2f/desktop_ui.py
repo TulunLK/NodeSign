@@ -438,26 +438,39 @@ class MainWindow(Adw.ApplicationWindow):
         self.banner_box.set_valign(Gtk.Align.CENTER)
         self.banner_box.append(self.font_banner_label)
         self.font_banner.append(self.banner_box)
-        self.font_banner.append(self.font_banner_btn)
+        self.banner_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                                   spacing=8)
+        self.banner_btns.set_valign(Gtk.Align.CENTER)
+        self.banner_btns.set_vexpand(False)
+        self.font_banner_btn.set_valign(Gtk.Align.CENTER)
+        self.font_banner_btn.set_vexpand(False)
+        self.banner_btns.append(self.font_banner_btn)
         self.kit_btn = Gtk.Button(label="Exportar kit de calibración…")
         self.kit_btn.set_visible(False)
         self.kit_btn.set_tooltip_text(
             "Exporta la referencia del diseño y un comp con tus textos "
             "superpuestos para comparar en Fusion")
         self.kit_btn.connect("clicked", self.on_export_kit)
-        self.font_banner.append(self.kit_btn)
+        self.kit_btn.set_valign(Gtk.Align.CENTER)
+        self.kit_btn.set_vexpand(False)
+        self.banner_btns.append(self.kit_btn)
 
         self.install_btn = Gtk.Button(label="Instalar fuente…")
         self.install_btn.set_visible(False)
         self.install_btn.set_tooltip_text(
             "Copia .ttf/.otf a ~/.local/share/fonts y refresca fc-cache")
         self.install_btn.connect("clicked", self.on_install_fonts_dialog)
-        self.font_banner.append(self.install_btn)
+        self.install_btn.set_valign(Gtk.Align.CENTER)
+        self.install_btn.set_vexpand(False)
+        self.banner_btns.append(self.install_btn)
 
         self.restart_btn = Gtk.Button(label="Reiniciar app ahora")
         self.restart_btn.set_visible(False)
         self.restart_btn.connect("clicked", self.on_restart_app)
-        self.font_banner.append(self.restart_btn)
+        self.restart_btn.set_valign(Gtk.Align.CENTER)
+        self.restart_btn.set_vexpand(False)
+        self.banner_btns.append(self.restart_btn)
+        self.font_banner.append(self.banner_btns)
         content.append(self.font_banner)
         self._font_missing = []
 
@@ -555,6 +568,7 @@ class MainWindow(Adw.ApplicationWindow):
         # Convert button
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         btn_box.set_halign(Gtk.Align.CENTER)
+        btn_box.set_margin_bottom(16)
         self.convert_btn = Gtk.Button(label="Convertir")
         self.convert_btn.add_css_class("btn-convert")
         self.convert_btn.connect("clicked", self.on_convert_clicked)
@@ -1216,6 +1230,10 @@ class MainWindow(Adw.ApplicationWindow):
             ["1920 × 1080 (horizontal)", "1080 × 1920 (vertical)"])
         ori_row.append(ori_lab)
         ori_row.append(ori)
+        only_chk = Gtk.CheckButton(label="Mostrar solo sin calibrar")
+        only_chk.set_valign(Gtk.Align.CENTER)
+        only_chk.set_margin_start(16)
+        ori_row.append(only_chk)
         box.append(ori_row)
 
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
@@ -1230,6 +1248,9 @@ class MainWindow(Adw.ApplicationWindow):
             grid.attach(lab, c, 0, 1, 1)
 
         rows = []
+        headers = []
+        header_items = {}
+        cur_header = [None]
         grid_row = [1]
 
         def add_frame_header(name):
@@ -1239,6 +1260,9 @@ class MainWindow(Adw.ApplicationWindow):
             lab.add_css_class("opt-label")
             grid.attach(lab, 0, grid_row[0], 8, 1)
             grid_row[0] += 1
+            headers.append(lab)
+            header_items[lab] = []
+            cur_header[0] = lab
 
         def frame_h():
             return 1080.0 if ori.get_selected() == 0 else 1920.0
@@ -1304,8 +1328,12 @@ class MainWindow(Adw.ApplicationWindow):
                                    delb)):
                 grid.attach(w, c, row_i, 1, 1)
             item = {"grid": grid, "row": row_i, "fam": fam, "sty": sty,
-                    "px": spx, "size": ssz, "tr": tr, "fac": fac}
+                    "px": spx, "size": ssz, "tr": tr, "fac": fac,
+                    "badge": badge, "okc": okc, "header": cur_header[0],
+                    "widgets": (fam, sty, spx, ssz, tr, fac, badge, delb)}
             rows.append(item)
+            if cur_header[0] is not None:
+                header_items[cur_header[0]].append(item)
             spx.connect("value-changed", lambda _s: refresh_factors())
             ssz.connect("value-changed", lambda _s: refresh_factors())
 
@@ -1370,6 +1398,19 @@ class MainWindow(Adw.ApplicationWindow):
                 add_row(prefill)
             if not pre:
                 add_row()
+        def apply_filter(*_a):
+            only = only_chk.get_active()
+            for item in rows:
+                show = (not only) or (not item["okc"])
+                for w in item["widgets"]:
+                    w.set_visible(show)
+            for lab in headers:
+                lab.set_visible(any(not i["okc"] for i in header_items[lab])
+                                if only else True)
+
+        only_chk.set_active(any(not i["okc"] for i in rows))
+        only_chk.connect("toggled", apply_filter)
+        apply_filter()
         ori.connect("notify::selected", lambda _d, _p: refresh_factors())
 
         add_btn = Gtk.Button(label="+ Agregar otra fuente")
