@@ -4,6 +4,7 @@ unitsPerEm, capHeight y avances de los glifos de un texto.
 Se usa para predecir el ancho que debería tener un texto en el diseño y
 compararlo con lo que renderiza Fusion (ver d2f/calib.py).
 """
+import json
 import os
 import struct
 import subprocess
@@ -80,17 +81,150 @@ def resolve_family(family, style=None):
     }
 
 
+SYSTEM_FONTS_JSON = "~/.config/design2fusion/system_fonts.json"
+_SYSTEM_INDEX = None
+_SCAN_DONE = False
+
+
+def _style_key(style):
+    """Normaliza un estilo: 'Extra Light' -> 'extralight'."""
+    return "".join(ch for ch in (style or "").lower() if ch.isalnum())
+
+
+def _fonts_json_path():
+    return os.path.expanduser(os.environ.get("D2F_SYSTEM_FONTS_JSON")
+                              or SYSTEM_FONTS_JSON)
+
+
+def _index_line(index, families, styles, path):
+    """Indexa una línea de fc-list normalizando subfamilias legacy.
+
+    'Roboto,Roboto Light' + 'Light,Regular' registra Roboto/Light por el
+    sufijo de la familia; el 'Regular' de esa línea describe la cara del
+    archivo, no el peso Regular de la familia (lo aporta 'Roboto|Regular').
+    """
+    fam_tokens = [f.strip() for f in families.split(",") if f.strip()]
+    sty_tokens = [s.strip() for s in styles.split(",") if s.strip()]
+    for fam in fam_tokens:
+        parts = fam.split()
+        if len(parts) > 1:
+            base, suffix = parts[0], " ".join(parts[1:])
+            index.setdefault(base, {}).setdefault(_style_key(suffix), path)
+        else:
+            entry = index.setdefault(fam, {})
+            for sty in sty_tokens:
+                entry.setdefault(_style_key(sty), path)
+            if not entry:
+                entry.setdefault("regular", path)
+
+
+def scan_system_fonts(force=True):
+    """Inventario {familia: {estilo_normalizado: ruta}} de fuentes instaladas.
+
+    Se guarda en ~/.config/design2fusion/system_fonts.json (crea la carpeta).
+    Con force=False devuelve el índice en memoria o el JSON sin reescanear.
+    """
+    global _SYSTEM_INDEX, _SCAN_DONE
+    if not force and _SYSTEM_INDEX is not None:
+        return _SYSTEM_INDEX
+    index = {}
+    out = subprocess.run(
+        ["fc-list", "--format", "%{family}|%{style}|%{file}\n"],
+        capture_output=True, text=True)
+    rows = []
+    for line in (out.stdout or "").splitlines():
+        parts = line.split("|")
+        if len(parts) >= 3:
+            rows.append(parts)
+    # primero las familias "puras" (Roboto|Regular) y después las subfamilias
+    # legacy (Roboto,Roboto Thin), para que Regular no quede apuntando a Thin
+    rows.sort(key=lambda r: len(r[0].split(",")))
+    for parts in rows:
+        _index_line(index, parts[0], parts[1], parts[2])
+    # respaldo: nombres de archivo (Roboto-Light.ttf) cuando fc-list no da estilo
+    for root in FONT_DIRS:
+        root = os.path.expanduser(root)
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirs, files in os.walk(root):
+            for name in files:
+                if not name.lower().endswith((".ttf", ".otf")):
+                    continue
+                stem = os.path.splitext(name)[0]
+                if "-" not in stem:
+                    continue
+                fam, sty = stem.split("-", 1)
+                if fam and sty:
+                    index.setdefault(fam, {}).setdefault(
+                        _style_key(sty), os.path.join(dirpath, name))
+    path = _fonts_json_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump({"scanned_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                       "fonts": index}, f, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
+    _SYSTEM_INDEX = index
+    _SCAN_DONE = True
+    return index
+
+
+def ensure_system_scan():
+    """Escanea una sola vez por proceso (arranque de app/CLI)."""
+    if _SCAN_DONE and _SYSTEM_INDEX is not None:
+        return _SYSTEM_INDEX
+    path = _fonts_json_path()
+    if not os.path.isfile(path):
+        return scan_system_fonts(force=True)
+    return scan_system_fonts(force=True)
+
+
+def _index_lookup(family, style=None):
+    """(True, ruta|None) si el índice conoce la familia pedida."""
+    index = _SYSTEM_INDEX
+    if index is None:
+        path = _fonts_json_path()
+        if os.path.isfile(path):
+            try:
+                with open(path) as f:
+                    index = json.load(f).get("fonts") or {}
+            except (OSError, ValueError):
+                index = {}
+        else:
+            index = {}
+    want = _norm(family)
+    for fam, styles in index.items():
+        if _norm(fam) != want:
+            continue
+        if not style:
+            return True, next(iter(styles.values()), None)
+        key = _style_key(style)
+        if key in styles:
+            return True, styles[key]
+        # 'Thin Italic': probar sólo el peso si no hay combinado
+        for k, v in styles.items():
+            if k.startswith(key) or key.startswith(k):
+                return True, v
+        return True, None
+    return False, None
+
+
 def style_installed(family, style=None):
-    """True si fontconfig resuelve la familia pedida y (si se pide un estilo)
-    ese estilo exacto, sin caer en otro peso de la misma familia."""
+    """True si el estilo exacto está instalado, según el índice de fuentes.
+
+    Usa el inventario persistente (subfamilias legacy incluidas) y sólo cae
+    en fontconfig si la familia no aparece en el índice.
+    """
+    known, path = _index_lookup(family, style)
+    if known:
+        return bool(path)
     r = resolve_family(family, style)
     if not r or not r.get("file") or not r.get("exact"):
         return False
     if not style:
         return True
-    want = "".join(style.split()).lower()
-    got = "".join((r.get("style") or "").split()).lower()
-    return got == want
+    return _style_key(style) == _style_key(r.get("style"))
 
 
 def _tables(data):
@@ -485,6 +619,9 @@ def _search_font_dirs(family, style, dirs=None):
 
 def resolve_font_file(family, style=None, dirs=None):
     """Archivo .ttf/.otf/.ttc instalado para familia/estilo, o None."""
+    known, path = _index_lookup(family, style)
+    if known and path and os.path.isfile(path):
+        return path
     r = resolve_family(family, style)
     fallback = None
     if r and r.get("file") and os.path.isfile(r["file"]):

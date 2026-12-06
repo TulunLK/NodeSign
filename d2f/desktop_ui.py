@@ -327,6 +327,11 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_manifest = None
         # última carpeta usada para generar comps de calibración (sesión)
         self._last_calib_dir = None
+        # inventario de fuentes del sistema (una vez por arranque)
+        try:
+            fonts.ensure_system_scan()
+        except Exception:
+            pass
 
         # Layout principal
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)

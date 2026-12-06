@@ -2,6 +2,7 @@
 prioridad de tamaños (usuario → predefinido → automático → default)."""
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from d2f import comp, fontdb, fonts  # noqa: E402
+F = fonts
 
 HEAD, HHEA, OS2 = "head", "hhea", "OS/2"
 
@@ -356,3 +358,66 @@ class AutoTrackingTest(unittest.TestCase):
             else:
                 os.environ["D2F_FONTS_JSON"] = old
             fontdb.invalidate()
+
+
+class SystemScanTest(unittest.TestCase):
+    """Índice persistente de fuentes: subfamilias legacy (Roboto Thin/Light)."""
+
+    LINES = (
+        "Roboto,Roboto Thin|Thin,Regular|/f/Roboto-Thin.ttf\n"
+        "Roboto,Roboto Light|Light,Regular|/f/Roboto-Light.ttf\n"
+        "Roboto|Regular|/f/Roboto-Regular.ttf\n"
+    )
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="d2f-sys-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.json = os.path.join(self.dir, "cfg", "system_fonts.json")
+        self.env = mock.patch.dict(os.environ,
+                                   {"D2F_SYSTEM_FONTS_JSON": self.json})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.dirs = mock.patch.object(F, "FONT_DIRS", (self.dir,))
+        self.dirs.start()
+        self.addCleanup(self.dirs.stop)
+        F._SYSTEM_INDEX = None
+        F._SCAN_DONE = False
+        self.addCleanup(setattr, F, "_SYSTEM_INDEX", None)
+
+    def _run(self):
+        fake = mock.Mock()
+        fake.returncode = 0
+        fake.stdout = self.LINES
+        with mock.patch.object(F.subprocess, "run", return_value=fake):
+            return F.scan_system_fonts()
+
+    def test_indexa_subfamilias_legacy(self):
+        idx = self._run()
+        self.assertIn("Roboto", idx)
+        self.assertEqual(idx["Roboto"]["thin"], "/f/Roboto-Thin.ttf")
+        self.assertEqual(idx["Roboto"]["light"], "/f/Roboto-Light.ttf")
+        self.assertEqual(idx["Roboto"]["regular"], "/f/Roboto-Regular.ttf")
+        self.assertNotIn("extralight", idx["Roboto"])
+
+    def test_persiste_y_crea_carpeta(self):
+        self._run()
+        self.assertTrue(os.path.isfile(self.json))
+        with open(self.json) as f:
+            data = json.load(f)
+        self.assertIn("scanned_at", data)
+        self.assertIn("Roboto", data["fonts"])
+
+    def test_estilo_instalado_contra_indice(self):
+        self._run()
+        self.assertTrue(F.style_installed("Roboto", "Thin"))
+        self.assertTrue(F.style_installed("Roboto", "Light"))
+        self.assertTrue(F.style_installed("Roboto", "Regular"))
+        self.assertFalse(F.style_installed("Roboto", "ExtraLight"))
+        self.assertFalse(F.style_installed("NoExiste", "Regular"))
+
+    def test_escanea_una_sola_vez(self):
+        fake = mock.Mock(returncode=0, stdout=self.LINES)
+        with mock.patch.object(F.subprocess, "run", return_value=fake) as run:
+            F.ensure_system_scan()
+            F.ensure_system_scan()
+        self.assertEqual(run.call_count, 1)

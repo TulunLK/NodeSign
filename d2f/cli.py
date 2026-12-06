@@ -304,6 +304,15 @@ def _write_docs(preset, outdir):
 
 
 def main(argv=None):
+    # inventario de fuentes una vez por proceso (apps y CLI)
+    try:
+        from .fonts import ensure_system_scan
+    except ImportError:
+        from d2f.fonts import ensure_system_scan
+    try:
+        ensure_system_scan()
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(
         prog="design2fusion",
         description="Convierte diseños de Figma, Penpot y FigCraft en capas, "
