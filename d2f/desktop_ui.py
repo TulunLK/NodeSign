@@ -22,7 +22,7 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (VERIFIED_SOURCES, analyze_design, banner_state, auto_fonts,
+    from .calib import (VERIFIED_SOURCES, analyze_designs, banner_state, auto_fonts,
                         calibrate_pair, font_status, measure, missing_fonts,
                         design_rows, save_fonts, save_manual,
                         save_pair, spec_for, write_calibration,
@@ -37,7 +37,7 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (VERIFIED_SOURCES, analyze_design, banner_state, auto_fonts,
+    from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_state, auto_fonts,
                            calibrate_pair, font_status, measure, missing_fonts,
                            design_rows, save_fonts, save_manual, save_pair,
                            spec_for, write_calibration, write_overlay_kit)
