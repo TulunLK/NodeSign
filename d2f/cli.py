@@ -218,6 +218,17 @@ def _print_uncalibrated(res):
 
 
 def _print(res):
+    # Documento con varios frames: convert() devuelve un resumen agregado con
+    # "frames" (sin "manifest"), así que se imprime el resumen de cada frame.
+    frames = res.get("frames")
+    if frames:
+        for i, one in enumerate(frames):
+            if i:
+                print()
+            _print(one)
+        for w in res.get("warnings") or []:
+            print("aviso   : %s" % w)
+        return
     print("frame   : %s (%sx%s)" % (res["frame"]["name"],
                                     res["frame"]["width"], res["frame"]["height"]))
     print("salida  : %s" % res["outdir"])

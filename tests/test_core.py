@@ -1858,6 +1858,54 @@ class MultiFrameTest(unittest.TestCase):
         self.assertEqual(names, ["Fuente 1", "Fuente 2 - Condensed"])
         self.assertEqual(len({f["outdir"] for f in res["frames"]}), 2)
 
+    def test_cli_multi_frame_imprime_los_dos_resumenes(self):
+        """main() sin --frame: convert() agrega por frame y _print no revienta."""
+        import contextlib
+        import io
+        import d2f.cli as CL
+
+        class FakeMCP:
+            def __init__(self, **kw): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        man1 = self._man("Fuente 1", "Lato")
+        man2 = self._man("Fuente 2 - Condensed", "Roboto")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "d.figcraft")
+            with open(src, "wb") as f:
+                f.write(b"x")
+
+            def build(m, path, fr, outdir, scale=1.0):
+                return (man1 if fr["name"] == "Fuente 1" else man2), []
+
+            buf = io.StringIO()
+            with mock.patch.object(CL, "normalize",
+                                   return_value=(src, "")), \
+                    mock.patch.object(CL, "info", return_value={}), \
+                    mock.patch.object(
+                        CL, "frames_of",
+                        return_value=[{"name": "Fuente 1", "id": 1},
+                                      {"name": "Fuente 2 - Condensed",
+                                       "id": 2}]), \
+                    mock.patch.object(
+                        CL, "pick_frame",
+                        side_effect=lambda meta, name=None, frame_id=None,
+                        page=None, **k: {"name": name,
+                                         "id": 1 if name == "Fuente 1" else 2,
+                                         "width": 1920.0,
+                                         "height": 1080.0}), \
+                    mock.patch.object(CL, "MCP", FakeMCP), \
+                    mock.patch.object(CL, "build_manifest", side_effect=build), \
+                    contextlib.redirect_stdout(buf):
+                code = CL.main([src, "-o", tmp, "--no-comp", "--no-kit"])
+
+        out = buf.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("frame   : Fuente 1", out)
+        self.assertIn("frame   : Fuente 2 - Condensed", out)
+        self.assertEqual(out.count("salida  :"), 2)
+
     def test_kit_un_comp_por_frame(self):
         from d2f.calib import write_overlay_kit
         tmp = tempfile.mkdtemp(prefix="d2f-kit-")

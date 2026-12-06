@@ -602,9 +602,19 @@ class Handler(BaseHTTPRequestHandler):
                 scale = 1.0
             res = convert(src.rstrip("\r\n"), fields.get("frame") or None,
                           None, None, scale, True, True)
-            capas_dir = os.path.join(res["outdir"], "capas")
-            res["capas"] = sorted(os.path.join(capas_dir, f)
-                                  for f in os.listdir(capas_dir)) if os.path.isdir(capas_dir) else []
+            # Con varios frames convert() devuelve un resumen agregado: las
+            # capas viven en la carpeta de cada frame, no en la raíz.
+            frames = res.get("frames") or []
+            dirs = [f.get("outdir") for f in frames] or [res.get("outdir")]
+            capas = []
+            for d in dirs:
+                capas_dir = os.path.join(d, "capas") if d else ""
+                if capas_dir and os.path.isdir(capas_dir):
+                    capas += sorted(os.path.join(capas_dir, f)
+                                    for f in os.listdir(capas_dir))
+            res["capas"] = capas
+            if frames:
+                res.setdefault("referencia", frames[0].get("referencia"))
             return self._json(200, res)
         except Exception as e:
             traceback.print_exc()
