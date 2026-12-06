@@ -22,7 +22,7 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (VERIFIED_SOURCES, analyze_design, auto_fonts,
+    from .calib import (VERIFIED_SOURCES, analyze_design, banner_state, auto_fonts,
                         calibrate_pair, font_status, measure, missing_fonts,
                         design_rows, save_fonts, save_manual,
                         save_pair, spec_for, write_calibration,
@@ -37,7 +37,7 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (VERIFIED_SOURCES, analyze_design, auto_fonts,
+    from d2f.calib import (VERIFIED_SOURCES, analyze_design, banner_state, auto_fonts,
                            calibrate_pair, font_status, measure, missing_fonts,
                            design_rows, save_fonts, save_manual, save_pair,
                            spec_for, write_calibration, write_overlay_kit)
@@ -553,10 +553,7 @@ class MainWindow(Adw.ApplicationWindow):
         content.append(btn_box)
 
         # Output section
-        self.cal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.cal_box.set_visible(False)
-        self.cal_box.add_css_class("card")
-        content.append(self.cal_box)
+        # (la calibración vive en el banner + el diálogo "Calibración manual")
 
         self.output = OutputSection()
         content.append(self.output)
@@ -642,7 +639,8 @@ class MainWindow(Adw.ApplicationWindow):
     def update_font_banner(self, manifest):
         """Cartel ✓/⚠ con el estado de calibración de las fuentes del diseño."""
         st = font_status(manifest or {})
-        self._font_missing = [s for s in st if not s["calibrated"]]
+        bs = banner_state(st)
+        self._font_missing = bs["missing"]
         self.font_banner.remove_css_class("font-ok")
         self.font_banner.remove_css_class("font-warn")
         self.install_btn.set_visible(False)
@@ -655,7 +653,7 @@ class MainWindow(Adw.ApplicationWindow):
             if not s.get("installed"):
                 base += " (no instalada en el sistema — instalá el .ttf "                        "para verla en Fusion)"
             return base
-        falta_instalar = has_missing_system_fonts(st)
+        falta_instalar = bool(bs["missing_system"])
         ok = [name(s) for s in st if s["calibrated"]]
         missing = [name(s) for s in self._font_missing]
         if not missing:
@@ -668,7 +666,7 @@ class MainWindow(Adw.ApplicationWindow):
             msg = ("⚠ Faltan calibrar: %s.\nYa calibradas: %s."
                    % (", ".join(missing), ", ".join(ok)))
             self.font_banner.add_css_class("font-warn")
-            self.font_banner_btn.set_label("Calibrar faltantes…")
+            self.font_banner_btn.set_label("Calibrar ahora…")
             self.font_banner_btn.set_visible(True)
             self.kit_btn.set_visible(True)
         else:
@@ -748,9 +746,9 @@ class MainWindow(Adw.ApplicationWindow):
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def on_calibrar_faltantes(self, _btn=None):
-        only = [(s["family"], s.get("style") or "Regular")
-                for s in self._font_missing]
-        self.manual_dialog(only=only)
+        # toda la calibración pasa por la tabla única; el diálogo ya
+        # precarga todas las fuentes del diseño desde _last_manifest
+        self.manual_dialog()
 
     def on_export_kit(self, _btn=None):
         """Exporta la referencia del diseño + un comp con los textos sin
@@ -937,46 +935,12 @@ class MainWindow(Adw.ApplicationWindow):
     def on_conversion_done(self, result):
         self.set_converting(False)
         self.output.show_result(result)
-        self.check_fonts(result)
-
-    def check_fonts(self, result):
-        """Si el diseño usa fuentes sin calibrar, abre la sección de calibración."""
-        for child in list(self.cal_box):
-            self.cal_box.remove(child)
         try:
             with open(result["manifest"], encoding="utf-8") as f:
-                manifest = json.load(f)
+                self._last_manifest = json.load(f)
+            self.update_font_banner(self._last_manifest)
         except Exception:
-            self.cal_box.set_visible(False)
-            return
-        self._last_manifest = manifest
-        items = missing_fonts(manifest)
-        seen = {(i["family"].casefold(), (i.get("style") or "").casefold())
-                for i in items}
-        for i in auto_fonts(manifest):
-            key = (i["family"].casefold(), (i.get("style") or "").casefold())
-            if key not in seen:
-                items.append(dict(i, auto=True))
-                seen.add(key)
-        if not items:
-            self.cal_box.set_visible(False)
-            return
-        title = Gtk.Label(label="Calibración de fuentes")
-        title.add_css_class("opt-label")
-        title.set_halign(Gtk.Align.START)
-        self.cal_box.append(title)
-        hint = Gtk.Label(
-            label="Estas fuentes no tienen una calibración verificada. Hacé el "
-                  "mismo texto en Fusion con la misma fuente, elegí ese .comp "
-                  "y se calcula solo.")
-        hint.set_wrap(True)
-        hint.set_halign(Gtk.Align.START)
-        hint.add_css_class("dim-label")
-        self.cal_box.append(hint)
-        self.cal_box.append(self.guide_expander())
-        for it in items:
-            self.cal_box.append(self.font_row(it, result))
-        self.cal_box.set_visible(True)
+            pass
 
     def guide_expander(self):
         """Guía rápida, siempre a mano: no hay que recordar comandos."""

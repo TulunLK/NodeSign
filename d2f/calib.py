@@ -572,6 +572,21 @@ VERIFIED_SOURCES = ("measured-pair", "pair", "pair-images", "pango",
                      "manual")
 
 
+def banner_state(status):
+    """Resumen para el banner: visible si hay alguna fuente sin calibrar.
+
+    No depende de si la fuente está instalada en el sistema: una estimación
+    automática (opentype-metrics) también cuenta como "sin calibrar".
+    """
+    missing = [s for s in (status or []) if not s.get("calibrated")]
+    return {
+        "visible": bool(missing),
+        "all_ok": bool(status) and not missing,
+        "missing": missing,
+        "missing_system": [s for s in missing if not s.get("installed", True)],
+    }
+
+
 def font_status(manifest):
     """Estado de calibración de cada par (familia, estilo) del diseño.
 

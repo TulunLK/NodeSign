@@ -1196,7 +1196,7 @@ class StyleInstalledTest(unittest.TestCase):
     def test_estilo_exacto_e_inexistente(self):
         from d2f import fonts
         self.assertTrue(fonts.style_installed("Roboto", "Regular"))
-        self.assertFalse(fonts.style_installed("Roboto", "ExtraLight"))
+        self.assertFalse(fonts.style_installed("Roboto", "UltraBlack"))
 
     @unittest.skipUnless(shutil.which("fc-match"), "necesita fontconfig")
     def test_font_status_marca_installed(self):
@@ -1207,11 +1207,11 @@ class StyleInstalledTest(unittest.TestCase):
                       "font_style": "Regular", "font_size_px": 40}},
             {"name": "B", "center_x": 10, "center_y": 10,
              "text": {"content": "B", "font_family": "Roboto",
-                      "font_style": "ExtraLight", "font_size_px": 40}},
+                      "font_style": "UltraBlack", "font_size_px": 40}},
         ]}
         rows = {r["style"]: r for r in C.font_status(man)}
         self.assertTrue(rows["Regular"]["installed"])
-        self.assertFalse(rows["ExtraLight"]["installed"])
+        self.assertFalse(rows["UltraBlack"]["installed"])
 
 
 class UtilTest(unittest.TestCase):
@@ -1506,6 +1506,21 @@ class FontStatusTest(unittest.TestCase):
                                          ("NuncaVista", "Thin")))
         self.assertEqual([x["calibrated"] for x in st], [True, False, False])
         self.assertEqual(st[1]["source"], "opentype-metrics")
+
+    def test_banner_visible_con_fuente_instalada_sin_calibrar(self):
+        """El banner no depende de que falte la fuente en el sistema."""
+        from d2f.calib import banner_state
+        st = [{"family": "Roboto", "style": "Thin", "installed": True,
+               "calibrated": False, "source": None},
+              {"family": "Inter", "style": "Regular", "installed": True,
+               "calibrated": True, "source": "manual"}]
+        bs = banner_state(st)
+        self.assertTrue(bs["visible"])
+        self.assertEqual([m["family"] for m in bs["missing"]], ["Roboto"])
+        self.assertEqual(bs["missing_system"], [])
+        ok = banner_state([st[1]])
+        self.assertFalse(ok["visible"])
+        self.assertTrue(ok["all_ok"])
 
     def test_dedupe_por_familia_y_estilo(self):
         m = self._mixed(("Repetida", "Bold"), ("Repetida", "Bold"))
