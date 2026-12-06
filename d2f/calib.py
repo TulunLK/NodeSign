@@ -656,6 +656,9 @@ def font_status(manifest):
             continue
         fam = (t.get("font_family") or "").strip()
         style = (t.get("font_style") or "").strip()
+        # 'Roboto' + 'Condensed Thin' y 'Roboto Condensed' + 'Thin' son la
+        # misma fuente: se canonicaliza para no reportar dos pares distintos.
+        fam, style = fonts.split_width(fam, style)
         key = (fam.casefold(), style.casefold())
         if not fam or key in seen:
             continue
@@ -663,7 +666,7 @@ def font_status(manifest):
         ent = fontdb.lookup(fam, style)
         src = ent.get("source")
         out.append({
-            "family": fam, "style": t.get("font_style"),
+            "family": fam, "style": style or None,
             "px": t.get("font_size_px"), "layer": lay.get("name"),
             "calibrated": bool(ent) and src in VERIFIED_SOURCES,
             "installed": fonts.style_installed(fam, style),
@@ -681,11 +684,16 @@ def auto_fonts(manifest):
     """Pares familia/estilo resueltos por métricas OpenType (no bloqueantes)."""
     seen, out = set(), []
     for lay in manifest.get("layers") or []:
+        if lay.get("visible") is False:
+            continue
         t = lay.get("text")
         if not t:
             continue
         fam = (t.get("font_family") or "").strip()
         style = (t.get("font_style") or "").strip()
+        # 'Roboto' + 'Condensed Thin' y 'Roboto Condensed' + 'Thin' son la
+        # misma fuente: se canonicaliza para no reportar dos pares distintos.
+        fam, style = fonts.split_width(fam, style)
         key = (fam.casefold(), style.casefold())
         if not fam or key in seen:
             continue
@@ -703,11 +711,16 @@ def missing_fonts(manifest):
     """Pares familia/estilo del diseño sin factor guardado."""
     seen, out = set(), []
     for lay in manifest.get("layers") or []:
+        if lay.get("visible") is False:
+            continue
         t = lay.get("text")
         if not t:
             continue
         fam = (t.get("font_family") or "").strip()
         style = (t.get("font_style") or "").strip()
+        # 'Roboto' + 'Condensed Thin' y 'Roboto Condensed' + 'Thin' son la
+        # misma fuente: se canonicaliza para no reportar dos pares distintos.
+        fam, style = fonts.split_width(fam, style)
         key = (fam.casefold(), style.casefold())
         if not fam or key in seen or not uncalibrated(fam, style):
             continue
@@ -730,6 +743,8 @@ def design_rows(manifest, frame_height=None):
         t = lay.get("text") or {}
         fam = (t.get("font_family") or "").strip()
         style = (t.get("font_style") or "Regular").strip() or "Regular"
+        fam, style = fonts.split_width(fam, style)
+        style = style or "Regular"
         try:
             px = float(t.get("font_size_px") or 0)
         except (TypeError, ValueError):

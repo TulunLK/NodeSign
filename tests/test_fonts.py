@@ -364,9 +364,9 @@ class SystemScanTest(unittest.TestCase):
     """Índice persistente de fuentes: subfamilias legacy (Roboto Thin/Light)."""
 
     LINES = (
-        "Roboto,Roboto Thin|Thin,Regular|/f/Roboto-Thin.ttf\n"
-        "Roboto,Roboto Light|Light,Regular|/f/Roboto-Light.ttf\n"
-        "Roboto|Regular|/f/Roboto-Regular.ttf\n"
+        "Roboto,Roboto Thin|Thin,Regular|{d}/Roboto-Thin.ttf\n"
+        "Roboto,Roboto Light|Light,Regular|{d}/Roboto-Light.ttf\n"
+        "Roboto|Regular|{d}/Roboto-Regular.ttf\n"
     )
 
     def setUp(self):
@@ -383,20 +383,26 @@ class SystemScanTest(unittest.TestCase):
         F._SYSTEM_INDEX = None
         F._SCAN_DONE = False
         self.addCleanup(setattr, F, "_SYSTEM_INDEX", None)
+        for name in ("Roboto-Thin.ttf", "Roboto-Light.ttf",
+                     "Roboto-Regular.ttf"):
+            open(os.path.join(self.dir, name), "w").close()
 
     def _run(self):
         fake = mock.Mock()
         fake.returncode = 0
-        fake.stdout = self.LINES
+        fake.stdout = self.LINES.format(d=self.dir)
         with mock.patch.object(F.subprocess, "run", return_value=fake):
             return F.scan_system_fonts()
 
     def test_indexa_subfamilias_legacy(self):
         idx = self._run()
         self.assertIn("Roboto", idx)
-        self.assertEqual(idx["Roboto"]["thin"], "/f/Roboto-Thin.ttf")
-        self.assertEqual(idx["Roboto"]["light"], "/f/Roboto-Light.ttf")
-        self.assertEqual(idx["Roboto"]["regular"], "/f/Roboto-Regular.ttf")
+        self.assertEqual(idx["Roboto"]["thin"],
+                         os.path.join(self.dir, "Roboto-Thin.ttf"))
+        self.assertEqual(idx["Roboto"]["light"],
+                         os.path.join(self.dir, "Roboto-Light.ttf"))
+        self.assertEqual(idx["Roboto"]["regular"],
+                         os.path.join(self.dir, "Roboto-Regular.ttf"))
         self.assertNotIn("extralight", idx["Roboto"])
 
     def test_persiste_y_crea_carpeta(self):
@@ -416,7 +422,7 @@ class SystemScanTest(unittest.TestCase):
         self.assertFalse(F.style_installed("NoExiste", "Regular"))
 
     def test_escanea_una_sola_vez(self):
-        fake = mock.Mock(returncode=0, stdout=self.LINES)
+        fake = mock.Mock(returncode=0, stdout=self.LINES.format(d=self.dir))
         with mock.patch.object(F.subprocess, "run", return_value=fake) as run:
             F.ensure_system_scan()
             F.ensure_system_scan()
@@ -436,12 +442,14 @@ class InstallFontsTest(unittest.TestCase):
         for p in (ttf, txt):
             with open(p, "wb") as f:
                 f.write(b"\0\0\1\0")
-        with mock.patch.object(F.subprocess, "run") as run:
+        with mock.patch.object(F.subprocess, "run") as run, \
+                mock.patch.object(F, "scan_system_fonts") as scan:
             copied = F.install_font_files([ttf, txt], dest=dst)
         self.assertEqual(len(copied), 1)
         self.assertTrue(os.path.isfile(os.path.join(dst, "Roboto-ExtraLight.ttf")))
         self.assertFalse(os.path.exists(os.path.join(dst, "notas.txt")))
         self.assertEqual(run.call_count, 1)  # fc-cache
+        scan.assert_called_once()            # reindexar tras instalar
 
     def test_carpeta_destino_se_crea(self):
         src = tempfile.mkdtemp(prefix="d2f-fsrc2-")
@@ -450,7 +458,8 @@ class InstallFontsTest(unittest.TestCase):
         with open(ttf, "wb") as f:
             f.write(b"OTTO")
         dst = os.path.join(src, "nueva", "fonts")
-        with mock.patch.object(F.subprocess, "run"):
+        with mock.patch.object(F.subprocess, "run"), \
+                mock.patch.object(F, "scan_system_fonts"):
             copied = F.install_font_files([ttf], dest=dst)
         self.assertTrue(os.path.isdir(dst))
         self.assertEqual(len(copied), 1)
@@ -468,14 +477,18 @@ class InstallFontsTest(unittest.TestCase):
 class WidthVariantTest(unittest.TestCase):
     """Las variantes de ancho (Condensed, Expanded…) son familias aparte."""
 
+    FILES = ("Roboto-Regular.ttf", "Roboto-Thin.ttf",
+             "Roboto_Condensed-Regular.ttf", "Roboto_Condensed-Thin.ttf",
+             "Roboto_Condensed-ThinItalic.ttf")
+
     LINES = (
-        "Roboto|Regular|/f/Roboto-Regular.ttf\n"
-        "Roboto,Roboto Thin|Thin,Regular|/f/Roboto-Thin.ttf\n"
-        "Roboto Condensed|Regular|/f/Roboto_Condensed-Regular.ttf\n"
+        "Roboto|Regular|{d}/Roboto-Regular.ttf\n"
+        "Roboto,Roboto Thin|Thin,Regular|{d}/Roboto-Thin.ttf\n"
+        "Roboto Condensed|Regular|{d}/Roboto_Condensed-Regular.ttf\n"
         "Roboto Condensed,Roboto Condensed Thin|Thin,Regular|"
-        "/f/Roboto_Condensed-Thin.ttf\n"
+        "{d}/Roboto_Condensed-Thin.ttf\n"
         "Roboto Condensed,Roboto Condensed Thin|Thin Italic,Italic|"
-        "/f/Roboto_Condensed-ThinItalic.ttf\n"
+        "{d}/Roboto_Condensed-ThinItalic.ttf\n"
     )
 
     def setUp(self):
@@ -495,9 +508,11 @@ class WidthVariantTest(unittest.TestCase):
         self.addCleanup(setattr, F, "_SYSTEM_INDEX", None)
         fontdb.invalidate()
         self.addCleanup(fontdb.invalidate)
+        for name in self.FILES:
+            open(os.path.join(self.dir, name), "w").close()
 
     def _index(self):
-        fake = mock.Mock(returncode=0, stdout=self.LINES)
+        fake = mock.Mock(returncode=0, stdout=self.LINES.format(d=self.dir))
         with mock.patch.object(F.subprocess, "run", return_value=fake):
             return F.scan_system_fonts()
 
@@ -519,7 +534,7 @@ class WidthVariantTest(unittest.TestCase):
     def test_indice_no_mezcla_condensed_con_la_base(self):
         idx = self._index()
         self.assertEqual(idx["Roboto Condensed"]["thin"],
-                         "/f/Roboto_Condensed-Thin.ttf")
+                         os.path.join(self.dir, "Roboto_Condensed-Thin.ttf"))
         self.assertFalse([k for k in idx["Roboto"] if "condensed" in k])
         self.assertTrue(F.style_installed("Roboto", "Thin"))
         self.assertTrue(F.style_installed("Roboto Condensed", "Thin"))
@@ -570,14 +585,12 @@ class WidthVariantTest(unittest.TestCase):
         st = calib.font_status(self._manifest())
         pares = {(s["family"], s["style"]) for s in st}
         self.assertEqual(pares, {("Roboto", "Thin"),
-                                 ("Roboto Condensed", "Thin"),
-                                 ("Roboto", "Condensed Thin")})
+                                 ("Roboto Condensed", "Thin")})
         cal = [(s["family"], s["style"]) for s in st if s["calibrated"]]
         self.assertEqual(cal, [("Roboto", "Thin")])
         faltan = [(s["family"], s["style"]) for s in st
                   if not s["calibrated"]]
-        self.assertIn(("Roboto Condensed", "Thin"), faltan)
-        self.assertIn(("Roboto", "Condensed Thin"), faltan)
+        self.assertEqual(faltan, [("Roboto Condensed", "Thin")])
 
     def test_banner_por_frame_sin_alias(self):
         from d2f import calib
@@ -590,5 +603,112 @@ class WidthVariantTest(unittest.TestCase):
         self.assertEqual([(x["family"], x["style"]) for x in g["calibrated"]],
                          [("Roboto", "Thin")])
         self.assertEqual({(x["family"], x["style"]) for x in g["missing"]},
-                         {("Roboto Condensed", "Thin"),
-                          ("Roboto", "Condensed Thin")})
+                         {("Roboto Condensed", "Thin")})
+
+
+class WidthInstalledTest(unittest.TestCase):
+    """Sólo Roboto estándar instalado: las variantes Condensed NO cuentan."""
+
+    LINES = (
+        "Roboto|Regular|{d}/Roboto-Regular.ttf\n"
+        "Roboto,Roboto Thin|Thin,Regular|{d}/Roboto-Thin.ttf\n"
+        "Roboto|Bold|{d}/Roboto-Bold.ttf\n"
+    )
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="d2f-inst-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.env = mock.patch.dict(os.environ, {
+            "D2F_SYSTEM_FONTS_JSON": os.path.join(self.dir, "system_fonts.json"),
+            "D2F_FONTS_JSON": os.path.join(self.dir, "fonts.json"),
+            "D2F_NO_AUTO_FONTS": "1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.dirs = mock.patch.object(F, "FONT_DIRS", (self.dir,))
+        self.dirs.start()
+        self.addCleanup(self.dirs.stop)
+        F._SYSTEM_INDEX = None
+        F._SCAN_DONE = False
+        self.addCleanup(setattr, F, "_SYSTEM_INDEX", None)
+        self.addCleanup(setattr, F, "_SCAN_DONE", False)
+        # el respaldo fontconfig se simula vacío: en este equipo Roboto
+        # Condensed sí existe y taparía el escenario "sólo la base".
+        fc = mock.patch.object(F, "resolve_family", return_value={})
+        fc.start()
+        self.addCleanup(fc.stop)
+        fontdb.invalidate()
+        self.addCleanup(fontdb.invalidate)
+        for name in ("Roboto-Regular.ttf", "Roboto-Thin.ttf",
+                     "Roboto-Bold.ttf"):
+            open(os.path.join(self.dir, name), "w").close()
+
+    def _scan(self):
+        fake = mock.Mock(returncode=0, stdout=self.LINES.format(d=self.dir))
+        with mock.patch.object(F.subprocess, "run", return_value=fake):
+            return F.scan_system_fonts()
+
+    def test_condensed_no_instalada_si_solo_esta_la_base(self):
+        self._scan()
+        self.assertTrue(F.style_installed("Roboto", "Regular"))
+        self.assertTrue(F.style_installed("Roboto", "Thin"))
+        for sty in ("Thin", "Regular", "Light", "Bold"):
+            self.assertFalse(F.style_installed("Roboto Condensed", sty),
+                             "Roboto Condensed %s no está instalada" % sty)
+        # la variante con el ancho dentro del estilo tampoco
+        self.assertFalse(F.style_installed("Roboto", "Condensed Thin"))
+        self.assertFalse(F.style_installed("Roboto", "Expanded Thin"))
+
+    def test_diagnostico_marca_condensed_sin_instalar(self):
+        from d2f import calib
+        self._scan()
+        with open(os.path.join(self.dir, "fonts.json"), "w") as f:
+            json.dump({"version": 2, "fonts": {"Roboto": {"Thin": {
+                "size_scale": 1.1719, "tracking": [[85.0, 0.968]],
+                "source": "manual"}}}}, f)
+        fontdb.invalidate()
+        man = {"frame": {"name": "Fuente 2 - Condensed"}, "layers": [
+            {"name": "Cond", "text": {"font_family": "Roboto Condensed",
+                                      "font_style": "Thin",
+                                      "font_size_px": 85.0}},
+            {"name": "Oculta", "visible": False,
+             "text": {"font_family": "Roboto", "font_style": "Thin",
+                      "font_size_px": 85.0}},
+        ]}
+        st = calib.font_status(man)
+        self.assertEqual(len(st), 1)
+        self.assertEqual((st[0]["family"], st[0]["style"]),
+                         ("Roboto Condensed", "Thin"))
+        self.assertFalse(st[0]["calibrated"])
+        self.assertFalse(st[0]["installed"])
+        bs = calib.banner_state(st)
+        self.assertTrue(bs["visible"])
+        self.assertEqual([(x["family"], x["style"])
+                          for x in bs["missing_system"]],
+                         [("Roboto Condensed", "Thin")])
+        self.assertTrue(calib.has_missing_system_fonts(st))
+
+    def test_indice_viejo_se_rescanea(self):
+        path = os.path.join(self.dir, "system_fonts.json")
+        with open(path, "w") as f:
+            json.dump({"fonts": {"Roboto": {
+                "thin": os.path.join(self.dir, "Roboto-Thin.ttf"),
+                "condensedthin": "/no/existe.ttf"}}}, f)
+        fake = mock.Mock(returncode=0, stdout=self.LINES.format(d=self.dir))
+        with mock.patch.object(F.subprocess, "run", return_value=fake):
+            idx = F.ensure_system_scan()
+        self.assertFalse([k for k in idx["Roboto"] if "condensed" in k])
+        self.assertNotIn("Roboto Condensed", idx)
+        with open(path) as f:
+            data = json.load(f)
+        self.assertEqual(data["version"], F.INDEX_VERSION)
+        self.assertNotIn("condensedthin", data["fonts"]["Roboto"])
+
+    def test_entrada_del_indice_sin_archivo_no_cuenta(self):
+        path = os.path.join(self.dir, "system_fonts.json")
+        with open(path, "w") as f:
+            json.dump({"version": F.INDEX_VERSION, "fonts": {
+                "Roboto Condensed": {"thin": "/no/existe/RobotoCond-Thin.ttf"}}},
+                f)
+        F._SYSTEM_INDEX = None
+        F._SCAN_DONE = True
+        self.assertFalse(F.style_installed("Roboto Condensed", "Thin"))

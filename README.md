@@ -247,6 +247,10 @@ ni al resolver el archivo `.ttf`: calibrar `Roboto Thin` no marca como calibrado
 `Roboto Condensed Thin` y el comp no hereda su `Size`/`CharacterSpacing`. Si
 FigCraft reporta el ancho dentro del estilo (`Roboto` + `Condensed Thin`), se
 normaliza a `Roboto Condensed` + `Thin` para buscar la calibración correcta.
+El índice `system_fonts.json` lleva `version` (hoy 2): si el archivo es de una
+versión anterior —por ejemplo uno que mezclaba `Roboto Condensed` dentro de
+`Roboto`— se descarta y se reescanea al arrancar. Una fuente sólo cuenta como
+instalada si su archivo existe; si no, el banner ofrece «Instalar fuente…».
 
 ### Tres caminos para dejarla exacta
 

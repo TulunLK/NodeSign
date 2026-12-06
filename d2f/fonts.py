@@ -17,8 +17,9 @@ AUTO_SOURCE = "opentype-metrics"
 # Variantes de ancho: "Roboto Condensed" NO es "Roboto". Nunca se descartan
 # al normalizar ni se comparan entre sí, ni en el índice ni en las bases de
 # calibración (sus métricas y su tracking son distintas).
-WIDTH_WORDS = ("extracondensed", "semicondensed", "condensed",
-               "extraexpanded", "semiexpanded", "expanded")
+WIDTH_WORDS = ("extracondensed", "ultracondensed", "semicondensed",
+               "condensed", "narrow", "extraexpanded", "ultraexpanded",
+               "semiexpanded", "expanded", "wide")
 
 # Palabras que sí describen el estilo de una cara (y no el ancho).
 STYLE_WORDS = ("thin", "extralight", "ultralight", "light", "regular",
@@ -148,6 +149,9 @@ def resolve_family(family, style=None):
 
 
 SYSTEM_FONTS_JSON = "~/.config/design2fusion/system_fonts.json"
+# v2: respeta las variantes de ancho (Roboto Condensed ya no cae en Roboto).
+# Un índice sin esta versión se descarta y se vuelve a escanear al arrancar.
+INDEX_VERSION = 2
 _SYSTEM_INDEX = None
 _SCAN_DONE = False
 
@@ -252,7 +256,8 @@ def scan_system_fonts(force=True):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
-            json.dump({"scanned_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            json.dump({"version": INDEX_VERSION,
+                       "scanned_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                        "fonts": index}, f, ensure_ascii=False, indent=1)
     except OSError:
         pass
@@ -261,29 +266,47 @@ def scan_system_fonts(force=True):
     return index
 
 
-def ensure_system_scan():
-    """Escanea una sola vez por proceso (arranque de app/CLI)."""
-    if _SCAN_DONE and _SYSTEM_INDEX is not None:
-        return _SYSTEM_INDEX
+def _load_index():
+    """Índice guardado en disco, sólo si es de la versión actual del esquema."""
     path = _fonts_json_path()
     if not os.path.isfile(path):
-        return scan_system_fonts(force=True)
+        return None
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != INDEX_VERSION:
+        return None
+    fonts = data.get("fonts")
+    return fonts if isinstance(fonts, dict) else None
+
+
+def ensure_system_scan():
+    """Escanea una sola vez por proceso (arranque de app/CLI).
+
+    Si el índice guardado es de otra versión (p. ej. uno viejo que mezclaba
+    `Roboto Condensed` dentro de `Roboto`) se descarta y se reescanea.
+    """
+    global _SYSTEM_INDEX, _SCAN_DONE
+    if _SCAN_DONE and _SYSTEM_INDEX is not None:
+        return _SYSTEM_INDEX
+    index = _load_index()
+    if index is not None:
+        _SYSTEM_INDEX = index
+        _SCAN_DONE = True
+        return index
     return scan_system_fonts(force=True)
 
 
 def _index_lookup(family, style=None):
     """(True, ruta|None) si el índice conoce la familia pedida."""
+    global _SYSTEM_INDEX
     index = _SYSTEM_INDEX
     if index is None:
-        path = _fonts_json_path()
-        if os.path.isfile(path):
-            try:
-                with open(path) as f:
-                    index = json.load(f).get("fonts") or {}
-            except (OSError, ValueError):
-                index = {}
-        else:
-            index = {}
+        index = _load_index() or {}
+        if index:
+            _SYSTEM_INDEX = index
     want = _norm(family)
     for fam, styles in index.items():
         if _norm(fam) != want or not same_width(fam, family):
@@ -313,7 +336,9 @@ def style_installed(family, style=None):
     family, style = split_width(family, style)
     known, path = _index_lookup(family, style)
     if known:
-        return bool(path)
+        # el índice puede estar viejo o apuntar a un archivo ya borrado:
+        # una fuente sólo cuenta como instalada si el archivo existe.
+        return bool(path) and os.path.isfile(path)
     r = resolve_family(family, style)
     if not r or not r.get("file") or not r.get("exact"):
         return False
@@ -694,33 +719,49 @@ def _italic(name):
 def _name_matches(name, family, style=None):
     """True si `name` (archivo o familia legacy) corresponde a familia/estilo.
 
-    Compara por palabras y exige el mismo ancho: 'Roboto' no corresponde a
-    'RobotoCondensed-Thin' y 'Condensed Thin' no corresponde a un archivo
-    'Roboto-Regular'. También respeta la itálica (Thin ≠ ThinItalic).
+    Compara la forma canónica «familia + estilo» letra a letra, sin subcadenas:
+    `Roboto` + `Thin` da `robotothin` y no coincide con
+    `robotocondensedthin` (otra variante de ancho) ni con
+    `notosanshebrewthin` (otra familia). Sin estilo se aceptan también los
+    sufijos `Regular`/`Normal` (`Roboto-Regular.ttf`).
     """
     if not family:
         return False
-    sw = words(name)
-    fw = words(family)
-    flat = _norm(name)
-    n = len(fw)
-    fam_ok = bool(n) and any(sw[i:i + n] == fw
-                             for i in range(len(sw) - n + 1))
-    if not fam_ok:
-        fam_ok = _norm(family) in flat
-    if not fam_ok:
+    have = _norm(name)
+    if not have:
         return False
-    want_width = tuple(sorted(set(width_words(family) + width_words(style))))
-    if tuple(sorted(set(width_words(name)))) != want_width:
-        return False
+    if style:
+        want = _norm(" ".join([family] + words(style)))
+    else:
+        base = _norm(family)
+        want = None
+        if have == base or have in (base + "regular", base + "normal"):
+            want = have
+    if want is not None and have == want:
+        return True
     if _italic(name) != _italic(style):
         return False
-    for w in words(style):
-        if w in ("regular", "normal") or w in WIDTH_WORDS:
-            continue
-        if w not in sw and w not in flat:
-            return False
-    return True
+    # el ancho es parte de la identidad: 'Roboto' + 'Thin' no corresponde a
+    # un archivo Condensed, aunque el resto del nombre sí coincida.
+    if set(width_words(name)) != (set(width_words(family))
+                                  | set(width_words(style))):
+        return False
+    # la familia debe estar completa dentro del nombre, sin sobrantes que no
+    # sean de estilo (evita NotoSansHebrewThin para «Noto Sans»).
+    rest = have[len(_norm(family)):] if have.startswith(_norm(family)) else None
+    if rest is None:
+        return False
+    allowed = set(_norm(w) for w in words(style)) if style else set()
+    allowed |= {"regular", "normal", "italic", "oblique"}
+    if not rest:
+        return not style
+    # el resto puede venir concatenado (`condensedthin`): se acepta si cada
+    # palabra reconocible está permitida y no queda nada desconocido
+    unknown = rest
+    for tok in sorted(allowed, key=len, reverse=True):
+        if tok and tok in unknown:
+            unknown = unknown.replace(tok, "", 1)
+    return unknown == ""
 
 
 def _search_font_dirs(family, style, dirs=None):
@@ -837,4 +878,9 @@ def install_font_files(paths, dest=None):
         global _SYSTEM_INDEX, _SCAN_DONE
         _SYSTEM_INDEX = None
         _SCAN_DONE = False
+        # reindexar ya: si no, ensure_system_scan() leería el JSON viejo
+        try:
+            scan_system_fonts(force=True)
+        except Exception:
+            pass
     return copied
