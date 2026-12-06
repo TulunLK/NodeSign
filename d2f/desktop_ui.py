@@ -1240,6 +1240,10 @@ class MainWindow(Adw.ApplicationWindow):
         # Gtk.SizeGroup contra los widgets de cada fila
         header_grid = Gtk.Grid(column_spacing=8, row_spacing=0)
         header_grid.set_hexpand(True)
+        header_grid.set_margin_start(4)
+        # la barra vertical del ScrolledWindow no ocupa columna: se reserva
+        # su ancho al final para que la cabecera no se corra a la izquierda
+        header_grid.set_margin_end(14)
         col_groups = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
                       for _ in range(8)]
         for c, t in enumerate(("Fuente", "Estilo", "px diseño",
@@ -1247,10 +1251,16 @@ class MainWindow(Adw.ApplicationWindow):
                                "Estado")):
             lab = Gtk.Label(label=t)
             lab.add_css_class("calib-head")
-            lab.set_halign(Gtk.Align.CENTER)
-            lab.set_xalign(0.5)
+            # el título arranca sobre el borde izquierdo de su campo
+            lab.set_halign(Gtk.Align.START)
+            lab.set_xalign(0.0)
+            lab.set_margin_start(4)
             header_grid.attach(lab, c, 0, 1, 1)
             col_groups[c].add_widget(lab)
+        # columna 7 = botón ×; el espaciador la hace del mismo ancho
+        spacer = Gtk.Box()
+        header_grid.attach(spacer, 7, 0, 1, 1)
+        col_groups[7].add_widget(spacer)
         box.append(header_grid)
         sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
         sep.set_margin_top(2)
@@ -1258,6 +1268,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
         grid.set_hexpand(True)
+        grid.set_margin_start(4)
 
         rows = []
         headers = []
