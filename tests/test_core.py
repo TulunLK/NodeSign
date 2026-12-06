@@ -1540,15 +1540,95 @@ class OverlayKitTest(unittest.TestCase):
             png = os.path.join(d, "referencia_calibracion.png")
             open(png, "wb").close()
             comp = write_overlay_kit(m, png, d, only=[("SinCal", "Regular")])
+            kit = os.path.join(d, "Kit Calibracion")
+            self.assertEqual(os.path.dirname(comp), kit)
             self.assertTrue(comp.endswith("calibracion_Kit_Demo.comp"))
+            kit_png = os.path.join(kit, "referencia_calibracion.png")
+            self.assertTrue(os.path.isfile(kit_png))
             text = open(comp, encoding="utf-8").read()
         self.assertTrue(balanced(text))
-        self.assertIn('Filename = Input { Value = "%s" }' % os.path.abspath(png), text)
+        self.assertIn('Filename = Input { Value = "%s" }'
+                      % os.path.abspath(kit_png), text)
         self.assertIn('Font = Input { Value = "SinCal" }', text)
         self.assertNotIn('"Otra"', text)
         self.assertIn('Background = Input {', text)
         self.assertIn('SourceOp = "Referencia"', text)
         self.assertIn('ActiveTool = "Referencia"', text)
+
+
+
+    def test_cinco_estilos_de_la_misma_familia(self):
+        from d2f.calib import write_overlay_kit
+
+        def layer(style):
+            return {"name": "T" + style, "center_x": 400.0, "center_y": 300.0,
+                    "rotation_deg": 0, "z": 0, "opacity": 1,
+                    "width": 200.0, "height": 40.0, "figma_type": "TEXT",
+                    "blend_mode": "normal", "png_rect": {},
+                    "text": {"content": "AMANDA " + style,
+                             "font_family": "Roboto", "font_style": style,
+                             "font_size_px": 85.0,
+                             "color": "#FFFFFF@100%"}}
+
+        m = {"source": {"frame_name": "Cinco", "frame_id": "0:1"},
+             "frame": {"width": 1920.0, "height": 1080.0},
+             "layers": [layer(s) for s in
+                        ("Thin", "Regular", "ExtraLight", "Light", "Black")]}
+        with tempfile.TemporaryDirectory() as d:
+            png = os.path.join(d, "r.png")
+            open(png, "wb").close()
+            styles = ("Thin", "Regular", "ExtraLight", "Light", "Black")
+            comp = write_overlay_kit(m, png, d,
+                                     only=[("Roboto", st) for st in styles])
+            text = open(comp, encoding="utf-8").read()
+        self.assertEqual(text.count("= TextPlus"), 5)
+        for style in ("Thin", "Regular", "ExtraLight", "Light", "Black"):
+            self.assertIn('Style = Input { Value = "%s" }' % style, text)
+        self.assertEqual(text.count('Font = Input { Value = "Roboto" }'), 5)
+
+class ConvertDirTest(unittest.TestCase):
+    """Convertir deja todo dentro de la subcarpeta «Diseño Convertido»."""
+
+    def test_convert_crea_subcarpeta(self):
+        from unittest import mock
+        import d2f.cli as CL
+        import d2f.convert as CV
+        import d2f.model as MD
+        import d2f.mcp as MC
+
+        manifest = {"source": {"frame_name": "F", "frame_id": "1"},
+                    "frame": {"width": 1920.0, "height": 1080.0},
+                    "layers": []}
+
+        class FakeMCP:
+            def __init__(self, **kw):
+                pass
+
+            def __enter__(self):
+                return None
+
+            def __exit__(self, *a):
+                return False
+
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(CL, "normalize",
+                               lambda src, tmp: (os.path.join(tmp, "d.figcraft"),
+                                                 "F")), \
+             mock.patch.object(CL, "info", lambda p: {"pages": []}), \
+             mock.patch.object(CL, "pick_frame",
+                               lambda meta, **kw: {"id": "1", "name": "F",
+                                                   "width": 1920.0,
+                                                   "height": 1080.0}), \
+             mock.patch.object(CL, "build_manifest",
+                               lambda m, p, fr, outdir, scale=1.0:
+                               (manifest, [])), \
+             mock.patch.object(CL, "MCP", FakeMCP):
+            res = CL.convert("x.figcraft", out=d, make_comp=False,
+                             make_kit=False, log=lambda *a: None)
+            self.assertEqual(
+                res["outdir"],
+                os.path.join(os.path.abspath(d), "Diseño Convertido"))
+            self.assertTrue(os.path.isdir(res["outdir"]))
 
 
 class KitHandlersTest(unittest.TestCase):

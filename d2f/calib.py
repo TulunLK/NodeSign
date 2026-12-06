@@ -13,6 +13,7 @@ Flujo:
 import json
 import os
 import re
+import shutil
 
 from . import fontdb, fonts
 from .comp import (_text_size, lua_q, text_tracking, textplus_block,
@@ -714,9 +715,13 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
                 if not s["calibrated"]]
     wanted = {(f.casefold(), (st or "").casefold()) for f, st in only}
 
-    os.makedirs(outdir, exist_ok=True)
+    kit_dir = os.path.join(outdir, "Kit Calibracion")
+    os.makedirs(kit_dir, exist_ok=True)
+    dest_png = os.path.join(kit_dir, "referencia_calibracion.png")
+    if os.path.abspath(png_path) != os.path.abspath(dest_png):
+        shutil.copyfile(png_path, dest_png)
     tools = [tool_block("Referencia", "Loader", {
-        "Filename": lua_q(os.path.abspath(png_path)),
+        "Filename": lua_q(os.path.abspath(dest_png)),
         "FormatID": lua_q("PNGFormat"),
         "MissingFrames": lua_q("Next Frames"),
     }, pos=(-160, 0))]
@@ -744,7 +749,7 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
     comp = ("{\n\tTools = ordered() {\n"
             + "\n".join(tools)
             + "\n\t},\n\tActiveTool = \"%s\"\n}\n" % "Referencia")
-    path = os.path.join(outdir, "calibracion_%s.comp" % safe)
+    path = os.path.join(kit_dir, "calibracion_%s.comp" % safe)
     with open(path, "w", encoding="utf-8") as f:
         f.write(comp)
     return path

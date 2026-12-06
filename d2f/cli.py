@@ -69,7 +69,8 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
         with open(mpath) as f:
             manifest = json.load(f)
         name = manifest["source"].get("frame_name") or "frame"
-        outdir = os.path.abspath(out or os.path.join(OUT_BASE, _safe(name)))
+        outdir = os.path.abspath(os.path.join(
+            out or os.path.join(OUT_BASE, _safe(name)), "Diseño Convertido"))
         shutil.copytree(tmp, outdir, dirs_exist_ok=True)
 
     comp = (generate_comp(manifest, outdir, log=log, text_anim=text_anim,
@@ -112,7 +113,8 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
         meta = info(path)
         fid = str(frame) if frame and str(frame).isdigit() else None
         fr = pick_frame(meta, name=None if fid else frame, frame_id=fid, page=page)
-        outdir = os.path.abspath(out or os.path.join(OUT_BASE, _safe(fr["name"])))
+        outdir = os.path.abspath(os.path.join(
+            out or os.path.join(OUT_BASE, _safe(fr["name"])), "Diseño Convertido"))
         os.makedirs(outdir, exist_ok=True)
         if meta.get("missingFonts"):
             log("aviso: fuentes faltantes: %s" % ", ".join(meta["missingFonts"]))

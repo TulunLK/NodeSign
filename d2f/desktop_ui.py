@@ -699,11 +699,12 @@ class MainWindow(Adw.ApplicationWindow):
                         (p for p in pngs
                          if norm(fname) and norm(fname) in norm(p.stem)),
                         pngs[0])
-                    dest = os.path.join(folder, "referencia_calibracion.png")
-                    shutil.copyfile(pick, dest)
-                    comp = write_overlay_kit(man, dest, folder,
+                    comp = write_overlay_kit(man, str(pick), folder,
                                              only=only or None)
-                    GLib.idle_add(self._kit_ready, comp, dest, folder, None)
+                    kit_dir = os.path.dirname(comp)
+                    dest = os.path.join(kit_dir,
+                                        "referencia_calibracion.png")
+                    GLib.idle_add(self._kit_ready, comp, dest, kit_dir, None)
                 except Exception as exc:  # noqa: BLE001
                     GLib.idle_add(self._kit_ready, None, None, folder,
                                   str(exc))
