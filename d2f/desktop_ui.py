@@ -314,6 +314,24 @@ class OutputSection(Gtk.Box):
 # -----------------------------------------------------------------------------
 # Ventana principal
 # -----------------------------------------------------------------------------
+def _version_box():
+    """Etiqueta de versión + botón Actualizar (oculto si no hay novedades)."""
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    box.add_css_class("version-bar")
+    box.set_halign(Gtk.Align.END)
+    box.set_valign(Gtk.Align.START)
+    label = Gtk.Label(label=f"v{__version__}")
+    label.add_css_class("version-label")
+    btn = Gtk.Button(label="Actualizar")
+    btn.add_css_class("btn-update")
+    btn.add_css_class("flat")
+    btn.set_tooltip_text("Buscar actualizaciones en GitHub")
+    btn.set_visible(False)
+    box.append(label)
+    box.append(btn)
+    return box, label, btn
+
+
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app)
@@ -338,31 +356,28 @@ class MainWindow(Adw.ApplicationWindow):
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_content(main_box)
 
-        # Header bar (Adw): versión + Actualizar arriba a la derecha
+        # Header bar (Adw): solo el título; la versión va en el cuerpo
         header = Adw.HeaderBar()
         header.set_title_widget(Gtk.Label(label="design2fusion"))
-        version_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
-                              spacing=12)
-        version_box.add_css_class("version-bar")
-        version_label = Gtk.Label(label=f"v{__version__}")
-        version_label.add_css_class("version-label")
-        self.update_btn = Gtk.Button(label="Actualizar")
-        self.update_btn.add_css_class("btn-update")
-        self.update_btn.add_css_class("flat")
-        self.update_btn.set_tooltip_text("Buscar actualizaciones en GitHub")
-        self.update_btn.connect("clicked", self.on_update_clicked)
-        version_box.append(version_label)
-        version_box.append(self.update_btn)
-        header.pack_end(version_box)
-        GLib.timeout_add(700, self._check_updates)
         main_box.append(header)
+        GLib.timeout_add(700, self._check_updates)
 
-        # Content con scroll
+        # Content con scroll, con la versión flotando arriba a la derecha
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scrolled.set_vexpand(True)
         scrolled.set_hexpand(True)
-        main_box.append(scrolled)
+
+        overlay = Gtk.Overlay()
+        overlay.set_child(scrolled)
+        version_box, self.version_label, self.update_btn = _version_box()
+        self.update_btn.connect("clicked", self.on_update_clicked)
+        version_box.set_halign(Gtk.Align.END)
+        version_box.set_valign(Gtk.Align.START)
+        version_box.set_margin_top(10)
+        version_box.set_margin_end(20)
+        overlay.add_overlay(version_box)
+        main_box.append(overlay)
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         content.set_margin_top(32)
@@ -1528,16 +1543,19 @@ class MainWindow(Adw.ApplicationWindow):
         btn = getattr(self, "update_btn", None)
         if btn is None:
             return
-        if st.get("status") == "outdated":
+        status = (st or {}).get("status")
+        if status == "outdated":
             btn.set_label("Actualizar")
+            btn.set_sensitive(True)
             btn.add_css_class("suggested-action")
             sha = (st.get("remote") or "")[:7]
             btn.set_tooltip_text("Hay una actualización disponible (%s)" % sha)
-        elif st.get("status") == "current":
-            btn.set_label("Al día")
+            btn.set_visible(True)
+        else:
+            # al día, sin red o sin git: sólo queda la etiqueta de versión
+            btn.set_label("Actualizar")
             btn.remove_css_class("suggested-action")
-            btn.set_sensitive(False)
-            btn.set_tooltip_text("design2fusion está actualizado")
+            btn.set_visible(False)
 
     def on_update_clicked(self, _btn):
         if getattr(sys, "frozen", False):
