@@ -340,8 +340,7 @@ Si el documento tiene más de un frame y el campo **Frame** queda vacío, la app
 procesa **todos** los frames: el análisis de fuentes los recorre todos, la
 «Calibración manual» agrupa las filas bajo un encabezado `Frame: <nombre>`,
 «Exportar kit de calibración…» genera un `calibracion_<Frame>.comp` (con su
-`<Frame>.png`) por frame dentro de `Kit Calibracion/<Frame>/` (en la imagen
-se tachan en rojo los textos cuyas fuentes ya están calibradas),
+`<Frame>.png`) por frame dentro de `Kit Calibracion/<Frame>/`,
 y «Convertir» escribe cada frame en `Diseño Convertido/<Frame>/`. Si escribís un
 nombre en el campo Frame, se procesa sólo ese.
 
