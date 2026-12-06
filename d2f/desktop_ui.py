@@ -325,6 +325,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.current_file = None
         self.converting = False
         self._last_manifest = None
+        self._last_designs = []
         # última carpeta usada para generar comps de calibración (sesión)
         self._last_calib_dir = None
         # inventario de fuentes del sistema (una vez por arranque)
@@ -606,7 +607,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         def work():
             try:
-                manifest = analyze_design(path)
+                manifest = analyze_designs(path)
             except Exception as e:  # no romper la app por un archivo raro
                 GLib.idle_add(self._design_ready, path, None, str(e))
                 return
@@ -614,15 +615,18 @@ class MainWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _design_ready(self, path, manifest, error=None):
+    def _design_ready(self, path, manifests, error=None):
         if path != self.current_file:
             return False  # el usuario ya eligió otro archivo
         if error:
             self.design_hint.set_text("No se pudo analizar: %s" % error)
             return False
-        self._last_manifest = manifest
+        manifests = manifests or []
+        self._last_designs = manifests
+        self._last_manifest = manifests[0] if manifests else None
         fuentes = []
-        for lay in manifest.get("layers") or []:
+        for man in manifests:
+          for lay in man.get("layers") or []:
             t = lay.get("text") or {}
             if t.get("font_family"):
                 par = (t["font_family"], t.get("font_style") or "Regular")
@@ -631,14 +635,23 @@ class MainWindow(Adw.ApplicationWindow):
         self.design_hint.set_text(
             "Diseño analizado: %d texto(s), %d fuente(s) — "
             "Calibrar fuente… ya trae sus datos" % (
-                sum(1 for l in manifest.get("layers") or [] if l.get("text")),
+                sum(1 for man in manifests
+                    for l in man.get("layers") or [] if l.get("text")),
                 len(fuentes)))
-        self.update_font_banner(manifest)
+        self.update_font_banner(manifests)
         return False
 
     def update_font_banner(self, manifest):
-        """Cartel ✓/⚠ con el estado de calibración de las fuentes del diseño."""
-        st = font_status(manifest or {})
+        """Cartel ✓/⚠ con el estado de las fuentes de uno o varios frames."""
+        mans = manifest if isinstance(manifest, (list, tuple)) else [manifest]
+        st, seen = [], set()
+        for man in mans:
+            for f in font_status(man or {}):
+                key = (f["family"].casefold(),
+                       (f.get("style") or "").casefold())
+                if key not in seen:
+                    seen.add(key)
+                    st.append(f)
         bs = banner_state(st)
         self._font_missing = bs["missing"]
         self.font_banner.remove_css_class("font-ok")
@@ -758,15 +771,13 @@ class MainWindow(Adw.ApplicationWindow):
             self.design_hint.set_visible(True)
             return
         src = str(self.current_file)
-        man = self._last_manifest
-        only = [(s["family"], s.get("style") or "Regular")
-                for s in self._font_missing]
+        designs = list(self._last_designs) or [self._last_manifest]
 
         def start(folder):
             if not folder:
                 return
             self._last_calib_dir = folder
-            self.design_hint.set_text("Exportando la referencia del diseño…")
+            self.design_hint.set_text("Exportando el kit de calibración…")
             self.design_hint.set_visible(True)
 
             def work():
@@ -779,21 +790,21 @@ class MainWindow(Adw.ApplicationWindow):
                     if not pngs:
                         raise RuntimeError(
                             "figcraft-cli no exportó ningún PNG")
-                    fname = (man.get("source") or {}).get("frame_name") or ""
-                    norm = lambda x: re.sub(r"[^\w]+", "", x).lower()
-                    pick = next(
-                        (p for p in pngs
-                         if norm(fname) and norm(fname) in norm(p.stem)),
-                        pngs[0])
-                    comp = write_overlay_kit(man, str(pick), folder,
-                                             only=only or None)
-                    kit_dir = os.path.dirname(comp)
-                    dest = os.path.join(kit_dir,
-                                        "referencia_calibracion.png")
-                    GLib.idle_add(self._kit_ready, comp, dest, kit_dir, None)
+                    norm = lambda x: re.sub(r"[^\w]+", "", x or "").lower()
+                    comps = []
+                    for man in designs:
+                        fname = ((man.get("frame") or {}).get("name")
+                                 or (man.get("source") or {}).get("frame_name")
+                                 or "")
+                        pick = next(
+                            (p for p in pngs
+                             if norm(fname) and norm(fname) in norm(p.stem)),
+                            pngs[0] if len(designs) == 1 else pngs[len(comps)])
+                        comps.append(
+                            write_overlay_kit(man, str(pick), folder))
+                    GLib.idle_add(self._kit_ready, comps, folder, None)
                 except Exception as exc:  # noqa: BLE001
-                    GLib.idle_add(self._kit_ready, None, None, folder,
-                                  str(exc))
+                    GLib.idle_add(self._kit_ready, None, folder, str(exc))
                 finally:
                     if tmp:
                         shutil.rmtree(tmp, ignore_errors=True)
@@ -803,19 +814,18 @@ class MainWindow(Adw.ApplicationWindow):
         self.select_folder_with_title(
             "Elegir carpeta para el kit de calibración", start)
 
-    def _kit_ready(self, comp, png, folder, err):
+    def _kit_ready(self, comps, folder, err):
         if err:
             self.design_hint.set_text("No se pudo exportar el kit: %s" % err)
             self.design_hint.set_visible(True)
             return
         self.design_hint.set_text(
-            "Kit listo: %s · %s" % (png, comp))
+            "Kit listo (%d frame(s)):\n%s"
+            % (len(comps), "\n".join(comps)))
         self.design_hint.set_visible(True)
         if folder and os.path.isdir(folder):
             subprocess.Popen(["xdg-open", folder])
-        only = [(s["family"], s.get("style") or "Regular")
-                for s in self._font_missing]
-        self.manual_dialog(only=only or None)
+        self.manual_dialog()
 
     def on_browse_out_clicked(self, _btn):
         dialog = Gtk.FileDialog()
@@ -934,8 +944,21 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_conversion_done(self, result):
         self.set_converting(False)
+        frames = result.get("frames") or []
+        if frames and "manifest" not in result:
+            result["manifest"] = frames[0].get("manifest")
         self.output.show_result(result)
         try:
+            if frames:
+                mans = []
+                for fr in frames:
+                    if fr.get("manifest"):
+                        with open(fr["manifest"], encoding="utf-8") as f:
+                            mans.append(json.load(f))
+                if mans:
+                    self._last_manifest = mans[0]
+                    self.update_font_banner(mans)
+                return
             with open(result["manifest"], encoding="utf-8") as f:
                 self._last_manifest = json.load(f)
             self.update_font_banner(self._last_manifest)
@@ -1185,6 +1208,15 @@ class MainWindow(Adw.ApplicationWindow):
             grid.attach(lab, c, 0, 1, 1)
 
         rows = []
+        grid_row = [1]
+
+        def add_frame_header(name):
+            lab = Gtk.Label(label="Frame: %s" % name)
+            lab.set_halign(Gtk.Align.START)
+            lab.set_xalign(0)
+            lab.add_css_class("opt-label")
+            grid.attach(lab, 0, grid_row[0], 8, 1)
+            grid_row[0] += 1
 
         def frame_h():
             return 1080.0 if ori.get_selected() == 0 else 1920.0
@@ -1244,7 +1276,8 @@ class MainWindow(Adw.ApplicationWindow):
             self._badges.append((badge, okc))
             delb = Gtk.Button(label="×")
             delb.set_tooltip_text("Quitar esta fuente")
-            row_i = 1 + len(rows)
+            row_i = grid_row[0]
+            grid_row[0] += 1
             for c, w in enumerate((fam, sty, spx, ssz, tr, fac, badge,
                                    delb)):
                 grid.attach(w, c, row_i, 1, 1)
@@ -1271,12 +1304,20 @@ class MainWindow(Adw.ApplicationWindow):
         box.append(scroll)
 
         pre = []
-        manifest = self._last_manifest
-        if manifest:
-            fw = float((manifest.get("frame") or {}).get("width") or 0)
-            fh = float((manifest.get("frame") or {}).get("height") or 0)
-            ori.set_selected(1 if fh > fw else 0)
-            pre = design_rows(manifest, frame_height=fh or None)
+        groups = []
+        designs = list(self._last_designs) or (
+            [self._last_manifest] if self._last_manifest else [])
+        multi = len([d for d in designs if d]) > 1
+        for man in designs:
+            if not man:
+                continue
+            fw = float((man.get("frame") or {}).get("width") or 0)
+            fh = float((man.get("frame") or {}).get("height") or 0)
+            if not groups:
+                ori.set_selected(1 if fh > fw else 0)
+            rows_f = design_rows(man, frame_height=fh or None)
+            pre.extend(rows_f)
+            groups.append(((man.get("frame") or {}).get("name"), rows_f))
         if only:
             keys = {(f.casefold(), (s or "Regular").casefold())
                     for f, s in only}
@@ -1296,10 +1337,17 @@ class MainWindow(Adw.ApplicationWindow):
                 pre.insert(0, {"family": it["family"],
                                "style": it.get("style") or "Regular",
                                "px": float(it.get("px") or 100.0)})
-        for prefill in pre:
-            add_row(prefill)
-        if not pre:
-            add_row()
+        if multi and groups:
+            for name, rows_f in groups:
+                if name:
+                    add_frame_header(name)
+                for prefill in rows_f:
+                    add_row(prefill)
+        else:
+            for prefill in pre:
+                add_row(prefill)
+            if not pre:
+                add_row()
         ori.connect("notify::selected", lambda _d, _p: refresh_factors())
 
         add_btn = Gtk.Button(label="+ Agregar otra fuente")

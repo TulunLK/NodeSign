@@ -328,7 +328,18 @@ muestra un banner sobre el formulario:
 Dentro del diálogo, cada fila lleva su insignia **✓ Calibrada** o **⚠ Sin
 calibrar**, y al guardar el banner se actualiza solo.
 
-### Calibración por par (diseño ↔ Fusion)
+### Varios frames en un mismo diseño
+
+Si el documento tiene más de un frame y el campo **Frame** queda vacío, la app
+procesa **todos** los frames: el análisis de fuentes los recorre todos, la
+«Calibración manual» agrupa las filas bajo un encabezado `Frame: <nombre>`,
+«Exportar kit de calibración…» genera un `calibracion_<Frame>.comp` (con su
+`referencia_calibracion.png`) por frame dentro de `Kit Calibracion/<Frame>/`,
+y «Convertir» escribe cada frame en `Diseño Convertido/<Frame>/`. Si escribís un
+nombre en el campo Frame, se procesa sólo ese.
+
+---
+## Calibración por par (diseño ↔ Fusion)
 
 La forma corta de calibrar: hacés el mismo texto en FigCraft y en Fusion con la
 misma fuente, y le pasás los dos archivos.

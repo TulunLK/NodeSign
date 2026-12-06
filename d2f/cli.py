@@ -15,7 +15,7 @@ try:
                        available_presets, generate_comp, macro_controls,
                        macro_param_index, preset_info, reactor_repos)
     from .docs import doc_slugs, write_macro_docs
-    from .convert import info, normalize, pick_frame
+    from .convert import frames_of, info, normalize, pick_frame
     from .mcp import MCP
     from .model import build_manifest
     from .settings import OUT_BASE, write_kit
@@ -27,7 +27,7 @@ except ImportError:
                           available_presets, generate_comp, macro_controls,
                           macro_param_index, preset_info, reactor_repos)
     from d2f.docs import doc_slugs, write_macro_docs
-    from d2f.convert import info, normalize, pick_frame
+    from d2f.convert import frames_of, info, normalize, pick_frame
     from d2f.mcp import MCP
     from d2f.model import build_manifest
     from d2f.settings import OUT_BASE, write_kit
@@ -121,6 +121,18 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
         path, _label = normalize(src, tmp)
         meta = info(path)
         fid = str(frame) if frame and str(frame).isdigit() else None
+        all_frames = frames_of(meta, page)
+        if frame is None and len(all_frames) > 1:
+            res = [convert(src, f["name"], page, out, scale, make_comp,
+                           make_kit, log, text_anim, effect, effect_params,
+                           link_text) for f in all_frames]
+            return {"ok": True, "frames": res, "frame": res[0]["frame"],
+                    "outdir": os.path.dirname(res[0]["outdir"]),
+                    "layers": sum(r["layers"] for r in res),
+                    "text_layers": sum(r["text_layers"] for r in res),
+                    "glass_layers": sum(r["glass_layers"] for r in res),
+                    "src": src, "uncalibrated_fonts": [],
+                    "auto_fonts": [], "comp": None, "kit": [], "warnings": []}
         fr = pick_frame(meta, name=None if fid else frame, frame_id=fid, page=page)
         outdir = os.path.abspath(os.path.join(
             out or os.path.join(OUT_BASE, _safe(fr["name"])), "Diseño Convertido",

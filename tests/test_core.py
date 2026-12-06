@@ -1701,3 +1701,93 @@ class FrameDirTest(unittest.TestCase):
         self.assertEqual(frame_dir_name("Lower Third", used), "Lower Third")
         self.assertEqual(frame_dir_name("Lower Third", used), "Lower Third (2)")
         self.assertEqual(frame_dir_name("Lower Third", used), "Lower Third (3)")
+
+
+class MultiFrameTest(unittest.TestCase):
+    """Documento con 2 frames: analizar, convertir y kit sin --frame."""
+
+    def _man(self, name, fam):
+        return {"frame": {"name": name, "width": 1920.0, "height": 1080.0},
+                "source": {"frame_name": name},
+                "layers": [{"name": fam, "center_x": 10.0, "center_y": 10.0,
+                            "width": 100.0, "height": 20.0, "z": 0,
+                            "opacity": 1, "figma_type": "TEXT",
+                            "png": "capas/x.png",
+                            "png_rect": {"x": 0, "y": 0, "w": 1, "h": 1},
+                            "text": {"content": fam, "font_family": fam,
+                                     "font_style": "Regular",
+                                     "font_size_px": 40.0,
+                                     "color": "#ffffff@100%"}}]}
+
+    def test_analyze_designs_dos_frames(self):
+        from unittest import mock
+        import d2f.calib as C
+        man1 = self._man("Fuente 1", "Lato")
+        man2 = self._man("Fuente 2 - Condensed", "Roboto")
+        class FakeMCP:
+            def __init__(self, **kw): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("d2f.convert.normalize",
+                           return_value=(os.path.join(tmp, "d.figcraft"), "")), \
+                mock.patch("d2f.convert.info", return_value={}), \
+                mock.patch("d2f.convert.frames_of",
+                           return_value=[{"name": "Fuente 1"},
+                                         {"name": "Fuente 2 - Condensed"}]), \
+                mock.patch("d2f.model.build_manifest",
+                           side_effect=[(man1, []), (man2, [])]), \
+                mock.patch("d2f.mcp.MCP", FakeMCP):
+            out = C.analyze_designs("d.figcraft")
+        self.assertEqual([m["frame"]["name"] for m in out],
+                         ["Fuente 1", "Fuente 2 - Condensed"])
+
+    def test_convert_sin_frame_procesa_todos(self):
+        from unittest import mock
+        import d2f.cli as CL
+        class FakeMCP:
+            def __init__(self, **kw): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        man1 = self._man("Fuente 1", "Lato")
+        man2 = self._man("Fuente 2 - Condensed", "Roboto")
+        with tempfile.TemporaryDirectory() as tmp:
+            def build(m, path, fr, outdir, scale=1.0):
+                man = man1 if fr["name"] == "Fuente 1" else man2
+                return man, []
+            with mock.patch.object(CL, "normalize",
+                                   return_value=(os.path.join(tmp, "d.figcraft"), "")), \
+                    mock.patch.object(CL, "info", return_value={}), \
+                    mock.patch.object(
+                        CL, "pick_frame",
+                        side_effect=lambda meta, name=None, frame_id=None,
+                        page=None, **k: {
+                            "name": name or "Fuente 1",
+                            "id": 1 if (name or "F1") == "Fuente 1" else 2,
+                            "width": 1920.0, "height": 1080.0}), \
+                    mock.patch.object(CL, "frames_of",
+                               return_value=[{"name": "Fuente 1", "id": 1},
+                                             {"name": "Fuente 2 - Condensed",
+                                              "id": 2}]), \
+                    mock.patch.object(CL, "MCP", FakeMCP), \
+                    mock.patch.object(CL, "build_manifest", side_effect=build):
+                res = CL.convert("d.figcraft", None, None, tmp, 1.0,
+                                 make_comp=False, make_kit=False,
+                                 log=lambda *_: None)
+        self.assertTrue(res["ok"])
+        names = [f["frame"]["name"] for f in res["frames"]]
+        self.assertEqual(names, ["Fuente 1", "Fuente 2 - Condensed"])
+        self.assertEqual(len({f["outdir"] for f in res["frames"]}), 2)
+
+    def test_kit_un_comp_por_frame(self):
+        from d2f.calib import write_overlay_kit
+        tmp = tempfile.mkdtemp(prefix="d2f-kit-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        ref = os.path.join(tmp, "r.png")
+        tiny_png(ref)
+        kits = [write_overlay_kit(m, ref, tmp)
+                for m in (self._man("Fuente 1", "Lato"),
+                          self._man("Fuente 2 - Condensed", "Roboto"))]
+        self.assertEqual(len({os.path.dirname(k) for k in kits}), 2)
+        for k in kits:
+            self.assertTrue(os.path.isfile(k))

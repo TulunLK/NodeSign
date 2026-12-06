@@ -715,6 +715,31 @@ def design_rows(manifest, frame_height=None):
     return out
 
 
+def analyze_designs(src, frame=None, page=None, scale=1.0):
+    """Lista de manifests (uno por frame) de un diseño, sin comp ni kit."""
+    import tempfile
+    from .convert import frames_of, info, normalize, pick_frame
+    from .mcp import MCP
+    from .model import build_manifest
+
+    with tempfile.TemporaryDirectory(prefix="d2f-analyze-") as tmp:
+        path, _label = normalize(src, tmp)
+        meta = info(path)
+        if frame:
+            fid = str(frame) if str(frame).isdigit() else None
+            frames = [pick_frame(meta, name=None if fid else frame,
+                                 frame_id=fid, page=page)]
+        else:
+            frames = frames_of(meta, page)
+        out = []
+        with MCP(read_roots=(os.path.dirname(os.path.abspath(path)), tmp),
+                 write_roots=(tmp,)) as m:
+            for fr in frames:
+                manifest, _w = build_manifest(m, path, fr, tmp, scale=scale)
+                out.append(manifest)
+        return out
+
+
 def analyze_design(src, frame=None, page=None, scale=1.0):
     """Manifest de un diseño sin generar comp ni kit.
 
