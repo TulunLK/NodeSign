@@ -1236,22 +1236,34 @@ class MainWindow(Adw.ApplicationWindow):
         ori_row.append(only_chk)
         box.append(ori_row)
 
-        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
-        grid.set_hexpand(True)
+        # cabecera fija fuera del scroll; las columnas se alinean con
+        # Gtk.SizeGroup contra los widgets de cada fila
+        header_grid = Gtk.Grid(column_spacing=8, row_spacing=0)
+        header_grid.set_hexpand(True)
+        col_groups = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+                      for _ in range(8)]
         for c, t in enumerate(("Fuente", "Estilo", "px diseño",
                                "Size (Fusion)", "Tracking", "Factor",
                                "Estado")):
             lab = Gtk.Label(label=t)
-            lab.add_css_class("opt-label")
+            lab.add_css_class("calib-head")
             lab.set_halign(Gtk.Align.CENTER)
             lab.set_xalign(0.5)
-            grid.attach(lab, c, 0, 1, 1)
+            header_grid.attach(lab, c, 0, 1, 1)
+            col_groups[c].add_widget(lab)
+        box.append(header_grid)
+        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        sep.set_margin_top(2)
+        box.append(sep)
+
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+        grid.set_hexpand(True)
 
         rows = []
         headers = []
         header_items = {}
         cur_header = [None]
-        grid_row = [1]
+        grid_row = [0]
 
         def add_frame_header(name):
             lab = Gtk.Label(label="Frame: %s" % name)
@@ -1327,6 +1339,7 @@ class MainWindow(Adw.ApplicationWindow):
             for c, w in enumerate((fam, sty, spx, ssz, tr, fac, badge,
                                    delb)):
                 grid.attach(w, c, row_i, 1, 1)
+                col_groups[c].add_widget(w)
             item = {"grid": grid, "row": row_i, "fam": fam, "sty": sty,
                     "px": spx, "size": ssz, "tr": tr, "fac": fac,
                     "badge": badge, "okc": okc, "header": cur_header[0],
@@ -1612,6 +1625,11 @@ CSS = """
     color: #78350f;
 }
 .font-warn.dark button { border-color: #fde68a; color: #fde68a; }
+
+.calib-head {
+  font-weight: 700;
+  color: @theme_fg_color;
+}
 
 .badge-ok {
     background-color: rgba(22, 163, 74, 0.16);
