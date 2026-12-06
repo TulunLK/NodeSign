@@ -166,7 +166,6 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
             "src": src,
             "uncalibrated_fonts": _uncalibrated(manifest),
             "auto_fonts": _auto_fonts(manifest),
-        "auto_fonts": _auto_fonts(manifest),
         }
 
 
