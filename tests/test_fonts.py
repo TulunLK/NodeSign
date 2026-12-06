@@ -463,3 +463,132 @@ class InstallFontsTest(unittest.TestCase):
         self.assertTrue(has_missing_system_fonts(
             [{"installed": True}, {"installed": False}]))
         self.assertTrue(has_missing_system_fonts([{"family": "X"}]) is False)
+
+
+class WidthVariantTest(unittest.TestCase):
+    """Las variantes de ancho (Condensed, Expanded…) son familias aparte."""
+
+    LINES = (
+        "Roboto|Regular|/f/Roboto-Regular.ttf\n"
+        "Roboto,Roboto Thin|Thin,Regular|/f/Roboto-Thin.ttf\n"
+        "Roboto Condensed|Regular|/f/Roboto_Condensed-Regular.ttf\n"
+        "Roboto Condensed,Roboto Condensed Thin|Thin,Regular|"
+        "/f/Roboto_Condensed-Thin.ttf\n"
+        "Roboto Condensed,Roboto Condensed Thin|Thin Italic,Italic|"
+        "/f/Roboto_Condensed-ThinItalic.ttf\n"
+    )
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="d2f-width-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.env = mock.patch.dict(os.environ, {
+            "D2F_SYSTEM_FONTS_JSON": os.path.join(self.dir, "system_fonts.json"),
+            "D2F_FONTS_JSON": os.path.join(self.dir, "fonts.json"),
+            "D2F_NO_AUTO_FONTS": "1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.dirs = mock.patch.object(F, "FONT_DIRS", (self.dir,))
+        self.dirs.start()
+        self.addCleanup(self.dirs.stop)
+        F._SYSTEM_INDEX = None
+        F._SCAN_DONE = False
+        self.addCleanup(setattr, F, "_SYSTEM_INDEX", None)
+        fontdb.invalidate()
+        self.addCleanup(fontdb.invalidate)
+
+    def _index(self):
+        fake = mock.Mock(returncode=0, stdout=self.LINES)
+        with mock.patch.object(F.subprocess, "run", return_value=fake):
+            return F.scan_system_fonts()
+
+    def test_split_family_style_conserva_el_ancho(self):
+        self.assertEqual(F._split_family_style("Roboto Condensed Thin"),
+                         ("Roboto Condensed", "Thin"))
+        self.assertEqual(F._split_family_style("Roboto Condensed"),
+                         ("Roboto Condensed", ""))
+        self.assertEqual(F._split_family_style("Roboto Light"),
+                         ("Roboto", "Light"))
+
+    def test_split_width_mueve_el_ancho_a_la_familia(self):
+        self.assertEqual(F.split_width("Roboto", "Condensed Thin"),
+                         ("Roboto Condensed", "Thin"))
+        self.assertEqual(F.split_width("Roboto Condensed", "Thin"),
+                         ("Roboto Condensed", "Thin"))
+        self.assertEqual(F.split_width("Roboto", "Thin"), ("Roboto", "Thin"))
+
+    def test_indice_no_mezcla_condensed_con_la_base(self):
+        idx = self._index()
+        self.assertEqual(idx["Roboto Condensed"]["thin"],
+                         "/f/Roboto_Condensed-Thin.ttf")
+        self.assertFalse([k for k in idx["Roboto"] if "condensed" in k])
+        self.assertTrue(F.style_installed("Roboto", "Thin"))
+        self.assertTrue(F.style_installed("Roboto Condensed", "Thin"))
+        # el estilo con el ancho dentro del estilo también resuelve
+        self.assertTrue(F.style_installed("Roboto", "Condensed Thin"))
+        self.assertFalse(F.style_installed("Roboto", "Expanded Thin"))
+
+    def test_archivo_de_otra_variante_no_corresponde(self):
+        self.assertTrue(F._name_matches("Roboto-Thin", "Roboto", "Thin"))
+        self.assertFalse(F._name_matches("Roboto_Condensed-Thin",
+                                         "Roboto", "Thin"))
+        self.assertFalse(F._name_matches("Roboto-Thin",
+                                         "Roboto", "Condensed Thin"))
+        self.assertFalse(F._name_matches("Roboto-ThinItalic",
+                                         "Roboto", "Thin"))
+        self.assertTrue(F._name_matches("Roboto_Condensed-Thin",
+                                        "Roboto Condensed", "Thin"))
+
+    def test_calibracion_de_la_base_no_hereda_a_condensed(self):
+        with open(os.path.join(self.dir, "fonts.json"), "w") as f:
+            json.dump({"version": 2, "fonts": {"Roboto": {"Thin": {
+                "size_scale": 1.1719, "tracking": [[85.0, 0.968]],
+                "source": "manual"}}}}, f)
+        fontdb.invalidate()
+        self.assertTrue(fontdb.lookup("Roboto", "Thin"))
+        self.assertEqual(fontdb.lookup("Roboto", "Condensed Thin"), {})
+        self.assertEqual(fontdb.lookup("Roboto Condensed", "Thin"), {})
+
+    def _manifest(self):
+        def layer(name, fam, sty, visible=True):
+            return {"name": name, "visible": visible,
+                    "text": {"font_family": fam, "font_style": sty,
+                             "font_size_px": 85.0}}
+        return {"frame": {"name": "Fuente 2 - Condensed"}, "layers": [
+            layer("Base", "Roboto", "Thin"),
+            layer("Cond fam", "Roboto Condensed", "Thin"),
+            layer("Cond estilo", "Roboto", "Condensed Thin"),
+            layer("Oculta", "Roboto", "Thin", visible=False),
+        ]}
+
+    def test_font_status_sin_alias_calibrado(self):
+        from d2f import calib
+        with open(os.path.join(self.dir, "fonts.json"), "w") as f:
+            json.dump({"version": 2, "fonts": {"Roboto": {"Thin": {
+                "size_scale": 1.1719, "tracking": [[85.0, 0.968]],
+                "source": "manual"}}}}, f)
+        fontdb.invalidate()
+        st = calib.font_status(self._manifest())
+        pares = {(s["family"], s["style"]) for s in st}
+        self.assertEqual(pares, {("Roboto", "Thin"),
+                                 ("Roboto Condensed", "Thin"),
+                                 ("Roboto", "Condensed Thin")})
+        cal = [(s["family"], s["style"]) for s in st if s["calibrated"]]
+        self.assertEqual(cal, [("Roboto", "Thin")])
+        faltan = [(s["family"], s["style"]) for s in st
+                  if not s["calibrated"]]
+        self.assertIn(("Roboto Condensed", "Thin"), faltan)
+        self.assertIn(("Roboto", "Condensed Thin"), faltan)
+
+    def test_banner_por_frame_sin_alias(self):
+        from d2f import calib
+        with open(os.path.join(self.dir, "fonts.json"), "w") as f:
+            json.dump({"version": 2, "fonts": {"Roboto": {"Thin": {
+                "size_scale": 1.1719, "tracking": [[85.0, 0.968]],
+                "source": "manual"}}}}, f)
+        fontdb.invalidate()
+        g = calib.banner_groups([self._manifest()])[0]
+        self.assertEqual([(x["family"], x["style"]) for x in g["calibrated"]],
+                         [("Roboto", "Thin")])
+        self.assertEqual({(x["family"], x["style"]) for x in g["missing"]},
+                         {("Roboto Condensed", "Thin"),
+                          ("Roboto", "Condensed Thin")})

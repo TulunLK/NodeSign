@@ -648,6 +648,9 @@ def font_status(manifest):
     """
     seen, out = set(), []
     for lay in manifest.get("layers") or []:
+        if lay.get("visible") is False:
+            # una capa oculta no aporta tipografía visible al frame
+            continue
         t = lay.get("text")
         if not t:
             continue

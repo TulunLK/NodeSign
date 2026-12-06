@@ -238,6 +238,16 @@ sirve para no arrancar del genérico, no para reemplazar una medición. La CLI l
 informa como `auto: Familia Estilo (métricas OpenType)` sin bloquear la conversión,
 y `D2F_NO_AUTO_FONTS=1` la desactiva.
 
+### Variantes de ancho
+
+`Condensed`, `SemiCondensed`, `ExtraCondensed` y `Expanded` forman parte de la
+familia: **`Roboto Condensed` no es `Roboto`**. La app nunca hace coincidencia
+parcial entre ambas, ni en `fonts.json`, ni en el índice de fuentes del sistema,
+ni al resolver el archivo `.ttf`: calibrar `Roboto Thin` no marca como calibrado
+`Roboto Condensed Thin` y el comp no hereda su `Size`/`CharacterSpacing`. Si
+FigCraft reporta el ancho dentro del estilo (`Roboto` + `Condensed Thin`), se
+normaliza a `Roboto Condensed` + `Thin` para buscar la calibración correcta.
+
 ### Tres caminos para dejarla exacta
 
 ```bash

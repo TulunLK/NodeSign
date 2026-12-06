@@ -127,10 +127,13 @@ def normalize(data):
 
 
 def _family(fonts, family):
+    """Estilos de `family`, por nombre exacto (sin distinguir mayúsculas).
+
+    'Roboto Condensed' y 'Roboto' son familias distintas: el ancho forma
+    parte del nombre, así que no hay coincidencia parcial ni fallback.
+    """
     if not family:
         return {}
-    if family in fonts:
-        return fonts[family]
     low = family.lower()
     for name, styles in fonts.items():
         if name.lower() == low:
@@ -147,9 +150,17 @@ def lookup(family, style=None):
 
     Devuelve una copia con `origin` ("user" o "predef") y `style` efectivo.
     Coincidencia exacta de estilo primero; `"*"` (familia completa) después.
+    La variante de ancho viaja a la familia: ('Roboto', 'Condensed Thin') se
+    busca como ('Roboto Condensed', 'Thin') y nunca hereda la calibración de
+    'Roboto' a secas.
     """
     if not family:
         return {}
+    try:
+        from . import fonts as _fonts
+        family, style = _fonts.split_width(family, style)
+    except ImportError:
+        pass
     for origin, data in (("user", _read(user_path())),
                          ("predef", predef_db())):
         styles = _family(normalize(data)["fonts"], family)

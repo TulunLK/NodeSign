@@ -213,6 +213,7 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
             "center_y": b["y"] + b["height"] / 2.0,
             "rotation_deg": node.get("rotation", 0) or 0,
             "blend_mode": node.get("blendMode") or "normal",
+            "visible": node.get("visible", True) is not False,
             "png": png_rel,
             "png_rect": {"x": b["x"], "y": b["y"], "w": b["width"], "h": b["height"]},
         }

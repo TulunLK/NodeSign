@@ -14,6 +14,71 @@ import time
 _CACHE = {}
 AUTO_SOURCE = "opentype-metrics"
 
+# Variantes de ancho: "Roboto Condensed" NO es "Roboto". Nunca se descartan
+# al normalizar ni se comparan entre sí, ni en el índice ni en las bases de
+# calibración (sus métricas y su tracking son distintas).
+WIDTH_WORDS = ("extracondensed", "semicondensed", "condensed",
+               "extraexpanded", "semiexpanded", "expanded")
+
+# Palabras que sí describen el estilo de una cara (y no el ancho).
+STYLE_WORDS = ("thin", "extralight", "ultralight", "light", "regular",
+               "book", "normal", "medium", "semibold", "demibold", "bold",
+               "extrabold", "ultrabold", "black", "heavy", "italic",
+               "oblique")
+
+
+def words(name):
+    """Palabras en minúsculas de un nombre: 'Extra Light' → [extra, light]."""
+    return "".join(c if c.isalnum() else " " for c in (name or "")
+                   ).lower().split()
+
+
+def width_words(name):
+    """Variantes de ancho presentes en el nombre, en orden.
+
+    Detecta también las claves concatenadas del índice (`condensedthin`).
+    """
+    out = []
+    for tok in words(name):
+        if tok in WIDTH_WORDS:
+            out.append(tok)
+            continue
+        for w in WIDTH_WORDS:
+            if w in tok:
+                out.append(w)
+                break
+    return tuple(out)
+
+
+def same_width(a, b):
+    """True si `a` y `b` declaran el mismo ancho (base ↔ base, Condensed ↔ Condensed)."""
+    return width_words(a) == width_words(b)
+
+
+def has_width_style(name):
+    """True si el nombre (p. ej. un estilo) trae una variante de ancho."""
+    return bool(width_words(name))
+
+
+def split_width(family, style=None):
+    """Mueve la variante de ancho del estilo a la familia.
+
+    ('Roboto', 'Condensed Thin') → ('Roboto Condensed', 'Thin'), porque
+    FigCraft a veces reporta el ancho dentro de `fontStyle`.
+    """
+    if not style:
+        return family, style
+    fam_w = set(width_words(family))
+    keep, moved = [], []
+    for tok in style.split():
+        if tok.lower() in WIDTH_WORDS and tok.lower() not in fam_w:
+            moved.append(tok)
+        else:
+            keep.append(tok)
+    if not moved:
+        return family, style
+    return (" ".join([family] + moved)).strip(), " ".join(keep)
+
 # Texto de referencia para la densidad horizontal (el mismo de la calibración).
 REF_TEXT = "AMANDA CARTER Agjy"
 
@@ -97,26 +162,51 @@ def _fonts_json_path():
                               or SYSTEM_FONTS_JSON)
 
 
+def _split_family_style(name):
+    """Separa el sufijo de estilo de una familia legacy.
+
+    'Roboto Light' → ('Roboto', 'Light'); 'Roboto Condensed Thin' →
+    ('Roboto Condensed', 'Thin'). Las palabras de ancho (Condensed, Expanded…)
+    se quedan en la familia: 'Roboto Condensed' no es 'Roboto'.
+    """
+    parts = (name or "").split()
+    i = len(parts)
+    while i > 0 and parts[i - 1].lower() in STYLE_WORDS:
+        i -= 1
+    if 0 < i < len(parts):
+        return " ".join(parts[:i]), " ".join(parts[i:])
+    return name, ""
+
+
 def _index_line(index, families, styles, path):
     """Indexa una línea de fc-list normalizando subfamilias legacy.
 
     'Roboto,Roboto Light' + 'Light,Regular' registra Roboto/Light por el
-    sufijo de la familia; el 'Regular' de esa línea describe la cara del
-    archivo, no el peso Regular de la familia (lo aporta 'Roboto|Regular').
+    sufijo de la familia y Roboto/Regular por el token sin sufijo.
+    'Roboto Condensed,Roboto Condensed Thin' queda bajo la familia
+    'Roboto Condensed', nunca bajo 'Roboto'.
     """
     fam_tokens = [f.strip() for f in families.split(",") if f.strip()]
     sty_tokens = [s.strip() for s in styles.split(",") if s.strip()]
+    face = {_style_key(s) for s in sty_tokens}
     for fam in fam_tokens:
-        parts = fam.split()
-        if len(parts) > 1:
-            base, suffix = parts[0], " ".join(parts[1:])
-            index.setdefault(base, {}).setdefault(_style_key(suffix), path)
-        else:
-            entry = index.setdefault(fam, {})
-            for sty in sty_tokens:
-                entry.setdefault(_style_key(sty), path)
-            if not entry:
-                entry.setdefault("regular", path)
+        base, suffix = _split_family_style(fam)
+        entry = index.setdefault(base, {})
+        if suffix:
+            # la cara legacy describe su propio estilo; el 'Regular' de la
+            # línea es el del archivo, no el peso Regular de la familia.
+            # Se exige que la cara sea ese estilo (o que el archivo lo diga):
+            # 'Roboto Condensed Thin' de un archivo ThinItalic no registra
+            # el estilo upright.
+            key = _style_key(suffix)
+            if key in face or _name_matches(
+                    os.path.splitext(os.path.basename(path))[0], base, suffix):
+                entry.setdefault(key, path)
+            continue
+        for sty in sty_tokens:
+            entry.setdefault(_style_key(sty), path)
+        if not entry:
+            entry.setdefault("regular", path)
 
 
 def scan_system_fonts(force=True):
@@ -196,15 +286,18 @@ def _index_lookup(family, style=None):
             index = {}
     want = _norm(family)
     for fam, styles in index.items():
-        if _norm(fam) != want:
+        if _norm(fam) != want or not same_width(fam, family):
             continue
         if not style:
             return True, next(iter(styles.values()), None)
         key = _style_key(style)
         if key in styles:
             return True, styles[key]
-        # 'Thin Italic': probar sólo el peso si no hay combinado
+        # 'Thin Italic': probar sólo el peso si no hay combinado, sin cruzar
+        # variantes de ancho (Condensed Thin ≠ Thin)
         for k, v in styles.items():
+            if not same_width(k, key) or _italic(k) != _italic(key):
+                continue
             if k.startswith(key) or key.startswith(k):
                 return True, v
         return True, None
@@ -217,6 +310,7 @@ def style_installed(family, style=None):
     Usa el inventario persistente (subfamilias legacy incluidas) y sólo cae
     en fontconfig si la familia no aparece en el índice.
     """
+    family, style = split_width(family, style)
     known, path = _index_lookup(family, style)
     if known:
         return bool(path)
@@ -591,46 +685,79 @@ def _norm(name):
     return "".join(ch for ch in (name or "").lower() if ch.isalnum())
 
 
+def _italic(name):
+    """True si el nombre/estilo es itálico u oblicuo."""
+    key = _style_key(name)
+    return "italic" in key or "oblique" in key
+
+
+def _name_matches(name, family, style=None):
+    """True si `name` (archivo o familia legacy) corresponde a familia/estilo.
+
+    Compara por palabras y exige el mismo ancho: 'Roboto' no corresponde a
+    'RobotoCondensed-Thin' y 'Condensed Thin' no corresponde a un archivo
+    'Roboto-Regular'. También respeta la itálica (Thin ≠ ThinItalic).
+    """
+    if not family:
+        return False
+    sw = words(name)
+    fw = words(family)
+    flat = _norm(name)
+    n = len(fw)
+    fam_ok = bool(n) and any(sw[i:i + n] == fw
+                             for i in range(len(sw) - n + 1))
+    if not fam_ok:
+        fam_ok = _norm(family) in flat
+    if not fam_ok:
+        return False
+    want_width = tuple(sorted(set(width_words(family) + width_words(style))))
+    if tuple(sorted(set(width_words(name)))) != want_width:
+        return False
+    if _italic(name) != _italic(style):
+        return False
+    for w in words(style):
+        if w in ("regular", "normal") or w in WIDTH_WORDS:
+            continue
+        if w not in sw and w not in flat:
+            return False
+    return True
+
+
 def _search_font_dirs(family, style, dirs=None):
     """Busca el archivo por nombre en las carpetas de fuentes del usuario."""
-    want_fam = _norm(family)
-    want_sty = _norm(style)
     for root in dirs or FONT_DIRS:
         root = os.path.expanduser(root)
         if not os.path.isdir(root):
             continue
-        best = None
         for dirpath, _dirs, files in os.walk(root):
-            for name in files:
+            for name in sorted(files):
                 if not name.lower().endswith((".ttf", ".otf", ".ttc")):
                     continue
-                stem = _norm(os.path.splitext(name)[0])
-                if not want_fam or want_fam not in stem:
+                stem = os.path.splitext(name)[0]
+                if not _name_matches(stem, family, style):
                     continue
-                if want_sty and want_sty not in stem:
-                    continue
-                best = os.path.join(dirpath, name)
-                break
-            if best:
-                break
-        if best:
-            return best
+                return os.path.join(dirpath, name)
     return None
 
 
 def resolve_font_file(family, style=None, dirs=None):
-    """Archivo .ttf/.otf/.ttc instalado para familia/estilo, o None."""
+    """Archivo .ttf/.otf/.ttc instalado para familia/estilo, o None.
+
+    Nunca devuelve el archivo de otra variante de ancho ni el sustituto de
+    fontconfig para una familia distinta: sin archivo propio, None.
+    """
+    family, style = split_width(family, style)
     known, path = _index_lookup(family, style)
-    if known and path and os.path.isfile(path):
+    if (known and path and os.path.isfile(path)
+            and _name_matches(os.path.splitext(os.path.basename(path))[0],
+                              family, style)):
         return path
     r = resolve_family(family, style)
-    fallback = None
-    if r and r.get("file") and os.path.isfile(r["file"]):
-        if r.get("exact"):
+    if r and r.get("file") and os.path.isfile(r["file"]) and r.get("exact"):
+        stem = os.path.splitext(os.path.basename(r["file"]))[0]
+        if _name_matches(stem, family, style):
             return r["file"]
-        fallback = r["file"]
-    found = _search_font_dirs(family, style, dirs)
-    return found or fallback
+    return _search_font_dirs(family, style, dirs)
 
 
 def auto_metrics(family, style=None):
