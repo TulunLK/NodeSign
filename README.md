@@ -282,7 +282,9 @@ escaneo prioriza familias puras sobre legacy para que `regular` no apunte a `Thi
 y `resolve_font_file()` consulta el índice antes de `fc-match`. Con el botón
 **Instalar fuente…** la app copia los `.ttf/.otf/.ttc` a `~/.local/share/fonts`,
 corre `fc-cache` e invalida el índice (opcionalmente instala en `/usr/share/fonts`
-con `pkexec`).
+con `pkexec`). Los archivos quedan siempre en 0644 y, al copiar al sistema, se
+ejecuta `chmod -R a+rX /usr/share/fonts/` antes de `fc-cache -fv`, así Resolve los
+puede leer aunque el origen fuera privado.
 
 ---
 

@@ -464,6 +464,48 @@ class InstallFontsTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(dst))
         self.assertEqual(len(copied), 1)
 
+    def test_copias_quedan_legibles_para_todos(self):
+        """Una fuente 0600 en origen no puede quedar ilegible tras instalar."""
+        src = tempfile.mkdtemp(prefix="d2f-fperm-")
+        dst = tempfile.mkdtemp(prefix="d2f-fperm-dst-")
+        self.addCleanup(shutil.rmtree, src, True)
+        self.addCleanup(shutil.rmtree, dst, True)
+        ttf = os.path.join(src, "Privada.ttf")
+        with open(ttf, "wb") as f:
+            f.write(b"\0\0\1\0")
+        os.chmod(ttf, 0o600)
+        with mock.patch.object(F.subprocess, "run"), \
+                mock.patch.object(F, "scan_system_fonts"):
+            copied = F.install_font_files([ttf], dest=dst)
+        modo = os.stat(copied[0]).st_mode & 0o777
+        self.assertEqual(modo, 0o644)
+        self.assertEqual(modo & 0o444, 0o444)
+
+        # "sin efecto" repetir la instalación tampoco deja el archivo cerrado
+        with mock.patch.object(F.subprocess, "run"), \
+                mock.patch.object(F, "scan_system_fonts"):
+            copied = F.install_font_files([copied[0]], dest=dst)
+        self.assertEqual(os.stat(copied[0]).st_mode & 0o777, 0o644)
+
+    def test_comando_global_fuerza_permisos_antes_de_fc_cache(self):
+        calls = []
+
+        def run(args, **kw):
+            calls.append((args, kw))
+            return mock.Mock(returncode=0)
+
+        F.install_fonts_global(dest="/tmp/fuentes", runner=run)
+        self.assertEqual(len(calls), 1)
+        args = calls[0][0]
+        self.assertEqual(args[:3], ["pkexec", "sh", "-c"])
+        self.assertEqual(args[3], F.GLOBAL_FONTS_CMD)
+        self.assertEqual(args[4:], ["_", "/tmp/fuentes"])
+        cmd = args[3]
+        self.assertIn("chmod -R a+rX /usr/share/fonts/", cmd)
+        self.assertIn("fc-cache -fv", cmd)
+        self.assertLess(cmd.index("chmod -R a+rX"), cmd.index("fc-cache -fv"))
+        self.assertIn("/usr/share/fonts/", cmd)
+
     def test_flag_fuentes_faltantes(self):
         from d2f.calib import has_missing_system_fonts
         self.assertFalse(has_missing_system_fonts([]))

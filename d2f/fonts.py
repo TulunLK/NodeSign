@@ -854,7 +854,9 @@ def install_font_files(paths, dest=None):
     """Copia .ttf/.otf/.ttc a la carpeta de fuentes y refresca la caché.
 
     Devuelve la lista de destinos copiados. Los archivos que no son fuentes
-    se ignoran. `fc-cache -f` se ejecuta a nivel usuario (sin sudo).
+    se ignoran. `fc-cache -f` se ejecuta a nivel usuario (sin sudo). Los
+    archivos quedan con permisos públicos de lectura (0644) para que
+    fontconfig y DaVinci Resolve los puedan abrir.
     """
     dest = os.path.expanduser(dest or FONTS_DEST)
     os.makedirs(dest, exist_ok=True)
@@ -868,6 +870,10 @@ def install_font_files(paths, dest=None):
         target = os.path.join(dest, os.path.basename(src))
         if os.path.abspath(src) != os.path.abspath(target):
             shutil.copy2(src, target)
+        try:
+            os.chmod(target, 0o644)
+        except OSError:
+            pass
         copied.append(target)
     if copied:
         try:
@@ -884,3 +890,26 @@ def install_font_files(paths, dest=None):
         except Exception:
             pass
     return copied
+
+
+# Copia opcional a /usr/share/fonts (pkexec pide contraseña gráfica).
+# `cp` conserva el modo del origen, así que se fuerza lectura pública también
+# allá: si no, fuentes con 0600 en ~/.local quedan ilegibles para Resolve.
+GLOBAL_FONTS_CMD = ("cp -r \"$1\"/* /usr/share/fonts/ && "
+                    "chmod -R a+rX /usr/share/fonts/ && "
+                    "fc-cache -fv")
+
+
+def install_fonts_global(dest=None, runner=None):
+    """Copia las fuentes de `dest` a /usr/share/fonts vía pkexec.
+
+    Devuelve la `CompletedProcess` o None si no se pudo lanzar (por ejemplo,
+    pkexec ausente o contraseña cancelada).
+    """
+    dest = os.path.expanduser(dest or FONTS_DEST)
+    run = runner or subprocess.run
+    try:
+        return run(["pkexec", "sh", "-c", GLOBAL_FONTS_CMD, "_", dest],
+                   capture_output=True, text=True)
+    except Exception:
+        return None

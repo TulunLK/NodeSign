@@ -759,13 +759,7 @@ class MainWindow(Adw.ApplicationWindow):
                 try:
                     copied = fonts.install_font_files(paths)
                     # intento global opcional (pkexec pide contraseña gráfica)
-                    try:
-                        subprocess.run(
-                            ["pkexec", "sh", "-c",
-                             'cp -r "$1"/* /usr/share/fonts/ && fc-cache -fv',
-                             "_", dest], capture_output=True, text=True)
-                    except Exception:
-                        pass
+                    fonts.install_fonts_global(dest)
                     if not copied:
                         err = "No se copió ningún archivo de fuente válido."
                 except Exception as e:
