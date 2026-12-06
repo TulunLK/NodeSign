@@ -1710,6 +1710,52 @@ class KitFramesTest(unittest.TestCase):
             self.assertIn(png, text)
 
 
+class StrikeTest(unittest.TestCase):
+    """El kit tacha los textos ya calibrados y deja los pendientes."""
+
+    def test_tacha_solo_lo_calibrado(self):
+        from d2f import calib as CAL, fontdb
+        import json
+        d = tempfile.mkdtemp(prefix="d2f-strike-")
+        self.addCleanup(shutil.rmtree, d, True)
+        old = os.environ.get("D2F_FONTS_JSON")
+        os.environ["D2F_FONTS_JSON"] = os.path.join(d, "fonts.json")
+        self.addCleanup(lambda: os.environ.__setitem__("D2F_FONTS_JSON", old)
+                        if old else os.environ.pop("D2F_FONTS_JSON", None))
+        with open(os.environ["D2F_FONTS_JSON"], "w") as f:
+            json.dump({"version": 2, "fonts": {"Calibrada": {"Regular": {
+                "size_scale": 1.17, "tracking": [[100, 1.0]],
+                "source": "manual"}}}}, f)
+        fontdb.invalidate()
+
+        png = os.path.join(d, "ref.png")
+        import cairo
+        surf = cairo.ImageSurface(cairo.FORMAT_RGB24, 400, 200)
+        ctx = cairo.Context(surf)
+        ctx.set_source_rgb(1, 1, 1)
+        ctx.paint()
+        surf.write_to_png(png)
+
+        man = {"frame": {"width": 400.0, "height": 200.0},
+               "layers": [
+                   {"center_x": 100.0, "center_y": 100.0, "width": 80.0,
+                    "height": 20.0,
+                    "text": {"font_family": "Calibrada", "font_style": "Regular",
+                             "font_size_px": 20.0}},
+                   {"center_x": 300.0, "center_y": 100.0, "width": 80.0,
+                    "height": 20.0,
+                    "text": {"font_family": "Pendiente", "font_style": "Bold",
+                             "font_size_px": 20.0}}]}
+        self.assertEqual(CAL.strike_calibrated_texts(man, png), 1)
+
+        from PIL import Image
+        img = Image.open(png).convert("RGB")
+        r, g, b = img.getpixel((100, 100))
+        self.assertGreater(r, 150)
+        self.assertLess(g, 120)
+        self.assertEqual(img.getpixel((300, 100)), (255, 255, 255))
+
+
 class ConvertDirTest(unittest.TestCase):
     """Convertir deja todo dentro de la subcarpeta «Diseño Convertido»."""
 

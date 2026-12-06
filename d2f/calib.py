@@ -836,6 +836,53 @@ def export_kit_frames(src, designs, folder, tmpdir, run=None,
     return comps
 
 
+STRIKE_RGBA = (220 / 255.0, 38 / 255.0, 38 / 255.0, 0.85)
+
+
+def strike_calibrated_texts(manifest, png_path):
+    """Tacha, en la referencia del kit, los textos ya calibrados.
+
+    Usa cairo (gi.repository) sobre el PNG recién exportado. Devuelve
+    cuántas capas tachó.
+    """
+    import cairo
+    fw = float(manifest["frame"]["width"]) or 1.0
+    fh = float(manifest["frame"]["height"]) or 1.0
+    layers = []
+    for lay in manifest.get("layers") or []:
+        t = lay.get("text")
+        if not t:
+            continue
+        ent = fontdb.lookup(t.get("font_family") or "",
+                            t.get("font_style") or "")
+        if ent.get("source") not in VERIFIED_SOURCES:
+            continue
+        layers.append(lay)
+    if not layers:
+        return 0
+    surface = cairo.ImageSurface.create_from_png(png_path)
+    ctx = cairo.Context(surface)
+    sx = surface.get_width() / fw
+    sy = surface.get_height() / fh
+    for lay in layers:
+        t = lay["text"]
+        w = float(lay.get("width") or 0.0) * sx
+        h = float(lay.get("height") or 0.0) * sy
+        x = float(lay.get("center_x") or 0.0) * sx - w / 2.0
+        y = float(lay.get("center_y") or 0.0) * sy - h / 2.0
+        if w <= 0 or h <= 0:
+            continue
+        px = float(t.get("font_size_px") or 0.0) * sy
+        ctx.set_source_rgba(*STRIKE_RGBA)
+        ctx.set_line_width(max(2.0, px * 0.035))
+        yc = y + h / 2.0
+        ctx.move_to(x - 4, yc)
+        ctx.line_to(x + w + 4, yc)
+        ctx.stroke()
+    surface.write_to_png(png_path)
+    return len(layers)
+
+
 def write_overlay_kit(manifest, png_path, outdir, only=None):
     """Comp de calibración: la referencia del diseño debajo y, encima, sólo
     los textos cuyas fuentes/estilos no están calibradas.
@@ -860,6 +907,10 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
     dest_png = os.path.join(kit_dir, "%s.png" % safe_frame_name(fname))
     if os.path.abspath(png_path) != os.path.abspath(dest_png):
         shutil.copyfile(png_path, dest_png)
+    try:
+        strike_calibrated_texts(manifest, dest_png)
+    except Exception:
+        pass  # sin cairo el kit sigue siendo válido, sólo sin tachado
     tools = [tool_block("Referencia", "Loader", {
         "Filename": lua_q(os.path.abspath(dest_png)),
         "FormatID": lua_q("PNGFormat"),
