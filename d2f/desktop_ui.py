@@ -817,8 +817,10 @@ class MainWindow(Adw.ApplicationWindow):
                 tmp = None
                 try:
                     tmp = tempfile.mkdtemp(prefix="d2f-kit-")
-                    comps = export_kit_frames(src, designs, folder, tmp)
-                    GLib.idle_add(self._kit_ready, comps, folder, None)
+                    notes = []
+                    comps = export_kit_frames(src, designs, folder, tmp,
+                                              notes=notes)
+                    GLib.idle_add(self._kit_ready, comps, folder, None, notes)
                 except Exception as exc:  # noqa: BLE001
                     GLib.idle_add(self._kit_ready, None, folder, str(exc))
                 finally:
@@ -830,14 +832,17 @@ class MainWindow(Adw.ApplicationWindow):
         self.select_folder_with_title(
             "Elegir carpeta para el kit de calibración", start)
 
-    def _kit_ready(self, comps, folder, err):
+    def _kit_ready(self, comps, folder, err, notes=None):
         if err:
             self.design_hint.set_text("No se pudo exportar el kit: %s" % err)
             self.design_hint.set_visible(True)
             return
+        lines = list(comps)
+        if notes:
+            lines += [""] + list(notes)
         self.design_hint.set_text(
             "Kit listo (%d frame(s)):\n%s"
-            % (len(comps), "\n".join(comps)))
+            % (len(comps), "\n".join(lines)))
         self.design_hint.set_visible(True)
         if folder and os.path.isdir(folder):
             subprocess.Popen(["xdg-open", folder])

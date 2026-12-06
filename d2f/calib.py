@@ -884,13 +884,32 @@ def analyze_design(src, frame=None, page=None, scale=1.0):
         return manifest
 
 
+def kit_note(manifest, frame_name=None):
+    """Aviso para el resumen cuando el frame no tenía fuentes pendientes.
+
+    Devuelve `None` si hay al menos una fuente sin calibrar o si el frame no
+    tiene textos (en ese caso no hay nada que incluir en el kit).
+    """
+    if not any(lay.get("text") for lay in manifest.get("layers") or []):
+        return None
+    if any(not s["calibrated"] for s in font_status(manifest)):
+        return None
+    name = (frame_name or (manifest.get("source") or {}).get("frame_name")
+            or "frame")
+    return ("Todas las fuentes de %s ya estaban calibradas; se incluyeron "
+            "todas para verificación/recalibración" % name)
+
+
 def export_kit_frames(src, designs, folder, tmpdir, run=None,
-                       write=None):
+                       write=None, notes=None):
     """Exporta el PNG de CADA frame y arma su kit correspondiente.
 
     Cada frame se exporta por separado con ``--node <frame_id>``: si se
     exporta el diseño entero, figcraft-cli escribe un PNG por frame y el
     kit del segundo frame terminaba apuntando al PNG del primero.
+
+    Si se pasa `notes` (lista), recibe un aviso por cada frame cuyas fuentes
+    ya estaban todas calibradas y por eso se incluyeron todos sus textos.
     """
     import os
     from pathlib import Path
@@ -921,6 +940,10 @@ def export_kit_frames(src, designs, folder, tmpdir, run=None,
         dest = os.path.join(kit_dir, "%s.png" % safe_frame_name(fname))
         shutil.copyfile(str(pngs[0]), dest)
         comps.append(write(man, dest, folder))
+        if notes is not None:
+            note = kit_note(man, fname)
+            if note:
+                notes.append(note)
     return comps
 
 
@@ -941,6 +964,13 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
         only = [(s["family"], s["style"]) for s in font_status(manifest)
                 if not s["calibrated"]]
     wanted = {(f.casefold(), (st or "").casefold()) for f, st in only}
+    if not wanted:
+        # Nunca generar un comp vacío: si todas las fuentes ya están
+        # calibradas (o `only` vino vacío) se incluyen todos los textos del
+        # frame para verificación/recalibración.
+        wanted = {((lay["text"].get("font_family") or "").casefold(),
+                   (lay["text"].get("font_style") or "").casefold())
+                  for lay in manifest.get("layers") or [] if lay.get("text")}
 
     frame_dir = frame_dir_name(fname)
     kit_dir = os.path.join(outdir, "Kit Calibracion", frame_dir)
