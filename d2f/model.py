@@ -232,29 +232,40 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
             "rotation_deg": node.get("rotation", 0) or 0,
             "blend_mode": node.get("blendMode") or "normal",
             "visible": node.get("visible", True) is not False,
-            "png": png_rel,
-            "png_rect": {"x": b["x"], "y": b["y"], "w": b["width"], "h": b["height"]},
         }
+        rect = {"x": b["x"], "y": b["y"], "w": b["width"], "h": b["height"]}
 
         glass = glass_effect(node)
-        if node.get("type") in SHAPE_TYPES and not glass and not image_fills(node):
-            fills = visible_fills(node)
-            solid_fill = next((f for f in fills if f.get("type") == "solid"), None)
-            if solid_fill:
-                entry["shape"] = {
-                    "type": node.get("type"),
-                    "color": _color_at(fills) or "#FFFFFF@100%",
-                    "corner_radius": node.get("cornerRadius", 0.0) or 0.0,
-                }
-                svg_rel = "capas/%02d_%s.svg" % (z + 1, name)
-                if node.get("type") not in ("RECTANGLE", "ELLIPSE"):
-                    entry["shape"]["paths"] = _svg_paths(
-                        m, nid, os.path.join(outdir, svg_rel), b, fw, fh)
-                # Las formas vectoriales no necesitan exportar PNG de raster
-                if os.path.exists(png_abs):
-                    os.remove(png_abs)
-                entry.pop("png", None)
-                entry.pop("png_rect", None)
+        solid_fill = next((f for f in visible_fills(node)
+                           if f.get("type") == "solid"), None)
+        if node.get("type") == "TEXT":
+            pass  # el texto se reconstruye como TextPlus, sin raster
+        elif (node.get("type") in SHAPE_TYPES and not glass
+                and not image_fills(node) and solid_fill):
+            entry["shape"] = {
+                "type": node.get("type"),
+                "color": _color_at(visible_fills(node)) or "#FFFFFF@100%",
+                "corner_radius": node.get("cornerRadius", 0.0) or 0.0,
+            }
+            svg_rel = "capas/%02d_%s.svg" % (z + 1, name)
+            if node.get("type") not in ("RECTANGLE", "ELLIPSE"):
+                entry["shape"]["paths"] = _svg_paths(
+                    m, nid, os.path.join(outdir, svg_rel), b, fw, fh)
+        elif glass:
+            # El vidrio necesita dos PNG: el backdrop (con el fondo horneado)
+            # y su silueta opaca para la máscara del comp.
+            mask_rel = "capas/%02d_%s_mask.png" % (z + 1, name)
+            entry["png"] = png_rel
+            entry["png_rect"] = rect
+            entry["glass"] = export_glass(
+                m, node, png_abs, os.path.join(outdir, mask_rel), scale)
+            entry["glass"]["mask"] = mask_rel
+            entry["glass"]["shape_type"] = node.get("type")
+        else:
+            # Raster: imágenes, degradados, iconos, grupos complejos, etc.
+            entry["png"] = png_rel
+            entry["png_rect"] = rect
+            export_layer(m, node["id"], png_abs, scale)
 
         cr = node.get("cornerRadius")
         if cr:

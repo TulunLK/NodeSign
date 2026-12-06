@@ -330,6 +330,7 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     aguas abajo siguen enganchando igual.
     """
     s = lay.get("shape") or {}
+    g = lay.get("glass") or {}
     cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
                         round(1.0 - lay["center_y"] / fh, 6))
     w = round(lay["width"] / fw, 6)
@@ -337,7 +338,7 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     angle = lay.get("rotation_deg") or 0.0
     side = min(lay["width"], lay["height"]) or 1.0
     cr = min(max(float(lay.get("corner_radius") or 0.0) / side, 0.0), 0.5)
-    is_ellipse = s.get("type") == "ELLIPSE"
+    is_ellipse = (s.get("type") or g.get("shape_type")) == "ELLIPSE"
 
     lens = name + "Lens"
     erode = name + "LensErode"

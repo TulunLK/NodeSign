@@ -86,10 +86,11 @@ class BuildManifestClipTest(unittest.TestCase):
         txt = banner_text(banner_groups([man]))
         self.assertNotIn("Roboto Thin", txt)
 
-    def test_png_y_z_sin_huecos(self):
+    def test_z_sin_huecos_y_texto_sin_raster(self):
         man = self._manifest()
         self.assertEqual([l["z"] for l in man["layers"]], [0])
-        self.assertTrue(man["layers"][0]["png"].startswith("capas/01_"))
+        # el texto se reconstruye como TextPlus: no exporta PNG
+        self.assertNotIn("png", man["layers"][0])
 
 
 class BannerTextTest(unittest.TestCase):
