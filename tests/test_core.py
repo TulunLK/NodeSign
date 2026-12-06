@@ -1189,6 +1189,31 @@ class CalibCompTest(unittest.TestCase):
             self.assertTrue(os.path.exists(meta))
 
 
+class StyleInstalledTest(unittest.TestCase):
+    """fontconfig: el estilo exacto pedido existe o hay fallback."""
+
+    @unittest.skipUnless(shutil.which("fc-match"), "necesita fontconfig")
+    def test_estilo_exacto_e_inexistente(self):
+        from d2f import fonts
+        self.assertTrue(fonts.style_installed("Roboto", "Regular"))
+        self.assertFalse(fonts.style_installed("Roboto", "ExtraLight"))
+
+    @unittest.skipUnless(shutil.which("fc-match"), "necesita fontconfig")
+    def test_font_status_marca_installed(self):
+        import d2f.calib as C
+        man = {"frame": {"width": 1920, "height": 1080}, "layers": [
+            {"name": "A", "center_x": 10, "center_y": 10,
+             "text": {"content": "A", "font_family": "Roboto",
+                      "font_style": "Regular", "font_size_px": 40}},
+            {"name": "B", "center_x": 10, "center_y": 10,
+             "text": {"content": "B", "font_family": "Roboto",
+                      "font_style": "ExtraLight", "font_size_px": 40}},
+        ]}
+        rows = {r["style"]: r for r in C.font_status(man)}
+        self.assertTrue(rows["Regular"]["installed"])
+        self.assertFalse(rows["ExtraLight"]["installed"])
+
+
 class UtilTest(unittest.TestCase):
     def test_lua_q_escapa(self):
         self.assertEqual(lua_q('a"b\\c'), '"a\\"b/c"')
@@ -1551,8 +1576,11 @@ class OverlayKitTest(unittest.TestCase):
                       % os.path.abspath(kit_png), text)
         self.assertIn('Font = Input { Value = "SinCal" }', text)
         self.assertNotIn('"Otra"', text)
-        self.assertIn('Background = Input {', text)
-        self.assertIn('SourceOp = "Referencia"', text)
+        self.assertEqual(text.count("= Loader"), 1)
+        self.assertEqual(text.count("= TextPlus"), 1)
+        self.assertNotIn("= Merge", text)
+        self.assertNotIn("SourceOp", text)
+        self.assertNotIn("Blend", text)
         self.assertIn('ActiveTool = "Referencia"', text)
 
 
@@ -1585,6 +1613,8 @@ class OverlayKitTest(unittest.TestCase):
         for style in ("Thin", "Regular", "ExtraLight", "Light", "Black"):
             self.assertIn('Style = Input { Value = "%s" }' % style, text)
         self.assertEqual(text.count('Font = Input { Value = "Roboto" }'), 5)
+        self.assertNotIn("= Merge", text)
+        self.assertNotIn("SourceOp", text)
 
 class ConvertDirTest(unittest.TestCase):
     """Convertir deja todo dentro de la subcarpeta «Diseño Convertido»."""

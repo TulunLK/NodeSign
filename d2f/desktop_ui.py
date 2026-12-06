@@ -30,7 +30,7 @@ try:
     from .convert import run_cli
     from .mcp import MCP
     from .model import export_layer
-    from . import fontdb
+    from . import fontdb, fonts
     from .cli import convert, effect_choices
     from .comp import available_presets
     from .settings import OUT_BASE
@@ -44,7 +44,7 @@ except ImportError:
     from d2f.convert import run_cli
     from d2f.mcp import MCP
     from d2f.model import export_layer
-    from d2f import fontdb
+    from d2f import fontdb, fonts
     from d2f.cli import convert, effect_choices
     from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
@@ -632,7 +632,10 @@ class MainWindow(Adw.ApplicationWindow):
             self.font_banner.set_visible(False)
             return
         def name(s):
-            return ("%s %s" % (s["family"], s.get("style") or "")).strip()
+            base = ("%s %s" % (s["family"], s.get("style") or "")).strip()
+            if not s.get("installed"):
+                base += " (no instalada en el sistema — instalá el .ttf "                        "para verla en Fusion)"
+            return base
         ok = [name(s) for s in st if s["calibrated"]]
         missing = [name(s) for s in self._font_missing]
         if not missing:
@@ -1183,6 +1186,8 @@ class MainWindow(Adw.ApplicationWindow):
             okc = ent.get("source") in VERIFIED_SOURCES
             badge = Gtk.Label(label="✓ Calibrada" if okc else "⚠ Sin calibrar")
             badge.add_css_class("badge-ok" if okc else "badge-warn")
+            if not okc and not fonts.style_installed(fam0, style0):
+                badge.set_label("⚠ Sin calibrar · no instalada")
             if self._style_manager and self._style_manager.get_dark():
                 badge.add_css_class("dark")
             if not hasattr(self, "_badges"):

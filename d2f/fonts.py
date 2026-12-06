@@ -80,6 +80,19 @@ def resolve_family(family, style=None):
     }
 
 
+def style_installed(family, style=None):
+    """True si fontconfig resuelve la familia pedida y (si se pide un estilo)
+    ese estilo exacto, sin caer en otro peso de la misma familia."""
+    r = resolve_family(family, style)
+    if not r or not r.get("file") or not r.get("exact"):
+        return False
+    if not style:
+        return True
+    want = "".join(style.split()).lower()
+    got = "".join((r.get("style") or "").split()).lower()
+    return got == want
+
+
 def _tables(data):
     if data[:4] == b"ttcf":
         raise ValueError("colecciones .ttc no soportadas")

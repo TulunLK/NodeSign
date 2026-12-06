@@ -596,6 +596,7 @@ def font_status(manifest):
             "family": fam, "style": t.get("font_style"),
             "px": t.get("font_size_px"), "layer": lay.get("name"),
             "calibrated": bool(ent) and src in VERIFIED_SOURCES,
+            "installed": fonts.style_installed(fam, style),
             "source": src, "origin": ent.get("origin"),
         })
     return out
@@ -725,7 +726,6 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
         "FormatID": lua_q("PNGFormat"),
         "MissingFrames": lua_q("Next Frames"),
     }, pos=(-160, 0))]
-    last = "Referencia"
     n = 0
     for lay in manifest.get("layers") or []:
         t = lay.get("text")
@@ -738,13 +738,7 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
         n += 1
         name = re.sub(r"[^\w]+", "_", "Texto%d_%s" % (n, t.get("font_family") or ""))
         name = name.strip("_") or ("Texto%d" % n)
-        tools.append(textplus_block(lay, fw, fh, name, pos=(0, n * 110)))
-        merge = name + "Merge"
-        tools.append(tool_block(merge, "Merge", {"Blend": 0.6}, conns={
-            "Background": (last, "Output"),
-            "Foreground": (name, "Output"),
-        }, pos=(200, n * 110)))
-        last = merge
+        tools.append(textplus_block(lay, fw, fh, name, pos=(240, n * 110)))
 
     comp = ("{\n\tTools = ordered() {\n"
             + "\n".join(tools)
