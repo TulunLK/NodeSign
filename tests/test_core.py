@@ -1791,3 +1791,36 @@ class MultiFrameTest(unittest.TestCase):
         self.assertEqual(len({os.path.dirname(k) for k in kits}), 2)
         for k in kits:
             self.assertTrue(os.path.isfile(k))
+
+
+class BannerGroupsTest(unittest.TestCase):
+    """El banner agrupa por frame: faltantes y calibradas independientes."""
+
+    def _man(self, name, specs):
+        return {"frame": {"width": 1920.0, "height": 1080.0, "name": name},
+                "layers": [{"name": s[0], "center_x": 1, "center_y": 1,
+                            "text": {"content": "x", "font_family": s[0],
+                                     "font_style": s[1], "font_size_px": 40}}
+                           for s in specs]}
+
+    def test_separa_por_frame(self):
+        import d2f.calib as C
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.environ["D2F_FONTS_JSON"] = os.path.join(d, "fonts.json")
+        self.addCleanup(os.environ.pop, "D2F_FONTS_JSON", None)
+        from d2f import fontdb
+        fontdb.save("Calibrada", "Regular", {"size_scale": 1.17,
+                                             "tracking": [[85, 1.0]],
+                                             "source": "manual"})
+        man1 = self._man("Fuente 1", [("Calibrada", "Regular"),
+                                      ("FaltaUno", "Bold")])
+        man2 = self._man("Fuente 2 - Condensed", [("Calibrada", "Regular")])
+        groups = C.banner_groups([man1, man2])
+        self.assertEqual([g["name"] for g in groups],
+                         ["Fuente 1", "Fuente 2 - Condensed"])
+        self.assertEqual([s["family"] for s in groups[0]["missing"]],
+                         ["FaltaUno"])
+        self.assertEqual([s["family"] for s in groups[0]["calibrated"]],
+                         ["Calibrada"])
+        self.assertEqual(groups[1]["missing"], [])

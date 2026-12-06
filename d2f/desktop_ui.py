@@ -22,7 +22,7 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (VERIFIED_SOURCES, analyze_designs, banner_state, auto_fonts,
+    from .calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, auto_fonts,
                         calibrate_pair, font_status, measure, missing_fonts,
                         design_rows, save_fonts, save_manual,
                         save_pair, spec_for, write_calibration,
@@ -37,7 +37,7 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_state, auto_fonts,
+    from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, auto_fonts,
                            calibrate_pair, font_status, measure, missing_fonts,
                            design_rows, save_fonts, save_manual, save_pair,
                            spec_for, write_calibration, write_overlay_kit)
@@ -424,7 +424,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.font_banner_btn = Gtk.Button(label="Calibrar faltantes…")
         self.font_banner_btn.set_visible(False)
         self.font_banner_btn.connect("clicked", self.on_calibrar_faltantes)
-        self.font_banner.append(self.font_banner_label)
+        self.banner_scroll = Gtk.ScrolledWindow()
+        self.banner_scroll.set_policy(Gtk.PolicyType.NEVER,
+                                      Gtk.PolicyType.AUTOMATIC)
+        self.banner_scroll.set_max_content_height(180)
+        self.banner_scroll.set_propagate_natural_height(True)
+        self.banner_scroll.set_hexpand(True)
+        self.banner_scroll.set_child(self.font_banner_label)
+        self.font_banner.append(self.banner_scroll)
         self.font_banner.append(self.font_banner_btn)
         self.kit_btn = Gtk.Button(label="Exportar kit de calibración…")
         self.kit_btn.set_visible(False)
@@ -661,37 +668,46 @@ class MainWindow(Adw.ApplicationWindow):
         if not st:
             self.font_banner.set_visible(False)
             return
-        def name(s):
+        def name(s, short=False):
             base = ("%s %s" % (s["family"], s.get("style") or "")).strip()
             if not s.get("installed"):
-                base += " (no instalada en el sistema — instalá el .ttf "                        "para verla en Fusion)"
+                base += (" (no instalada en el sistema)" if short else
+                         " (no instalada en el sistema — instalá el .ttf "
+                         "para verla en Fusion)")
             return base
         falta_instalar = bool(bs["missing_system"])
         ok = [name(s) for s in st if s["calibrated"]]
         missing = [name(s) for s in self._font_missing]
+        esc = GLib.markup_escape_text
+        blocks = []
+        groups = banner_groups(mans)
+        for g in groups:
+            head = "<b>Frame: %s</b>" % esc(g["name"])
+            if not g["missing"]:
+                blocks.append(head + " — ✓ Todas las fuentes calibradas.")
+                continue
+            lines = [head]
+            if g["missing"]:
+                lines.append("  ⚠ Sin calibrar: "
+                             + ", ".join(name(x, short=True)
+                                         for x in g["missing"]))
+            if g["calibrated"]:
+                lines.append("  ✓ Ya calibrados: "
+                             + ", ".join(name(x, short=True)
+                                         for x in g["calibrated"]))
+            blocks.append("\n".join(lines))
+        msg = "\n\n".join(blocks)
         if not missing:
-            msg = ("✓ Todas las fuentes de este diseño ya están calibradas "
-                   "(%s). Listo para convertir." % ", ".join(ok))
             self.font_banner.add_css_class("font-ok")
             self.font_banner_btn.set_visible(False)
             self.kit_btn.set_visible(False)
-        elif ok:
-            msg = ("⚠ Faltan calibrar: %s.\nYa calibradas: %s."
-                   % (", ".join(missing), ", ".join(ok)))
-            self.font_banner.add_css_class("font-warn")
-            self.font_banner_btn.set_label("Calibrar ahora…")
-            self.font_banner_btn.set_visible(True)
-            self.kit_btn.set_visible(True)
         else:
-            msg = ("⚠ Fuentes sin calibrar detectadas: %s. Conviene "
-                   "calibrarlas antes de convertir para que coincidan con "
-                   "FigCraft." % ", ".join(missing))
             self.font_banner.add_css_class("font-warn")
             self.font_banner_btn.set_label("Calibrar ahora…")
             self.font_banner_btn.set_visible(True)
             self.kit_btn.set_visible(True)
         self.install_btn.set_visible(bool(missing) and falta_instalar)
-        self.font_banner_label.set_text(msg)
+        self.font_banner_label.set_markup(msg)
         self.font_banner.set_visible(True)
 
     def on_install_fonts_dialog(self, _btn=None):

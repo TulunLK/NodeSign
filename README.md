@@ -330,6 +330,12 @@ calibrar**, y al guardar el banner se actualiza solo.
 
 ### Varios frames en un mismo diseño
 
+El banner de diagnóstico agrupa el aviso **por frame** (`**Frame: Nombre**`),
+con una lista de «⚠ Sin calibrar» (marcando «no instalada en el sistema» cuando
+corresponde) y otra de «✓ Ya calibrados»; si un frame está completo, se resume
+en una sola línea. El listado vive en un `Gtk.ScrolledWindow` de 180 px de alto
+máximo, así un diseño con muchos frames no estira la ventana.
+
 Si el documento tiene más de un frame y el campo **Frame** queda vacío, la app
 procesa **todos** los frames: el análisis de fuentes los recorre todos, la
 «Calibración manual» agrupa las filas bajo un encabezado `Frame: <nombre>`,

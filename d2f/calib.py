@@ -593,6 +593,21 @@ VERIFIED_SOURCES = ("measured-pair", "pair", "pair-images", "pango",
                      "manual")
 
 
+def banner_groups(manifests):
+    """Estado de fuentes agrupado por frame (para el banner de la app)."""
+    out = []
+    for man in manifests or []:
+        man = man or {}
+        st = font_status(man)
+        name = (man.get("frame") or {}).get("name") or "Frame"
+        out.append({
+            "name": name,
+            "missing": [s for s in st if not s["calibrated"]],
+            "calibrated": [s for s in st if s["calibrated"]],
+        })
+    return out
+
+
 def banner_state(status):
     """Resumen para el banner: visible si hay alguna fuente sin calibrar.
 
