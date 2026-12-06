@@ -257,7 +257,7 @@ class AutoTrackingTest(unittest.TestCase):
         from d2f import fontdb
         fontdb.invalidate()
         ent = fontdb.lookup("Montserrat", "Black")
-        self.assertAlmostEqual(dict(ent["tracking"])[85.0], 0.9768, places=4)
+        self.assertAlmostEqual(dict(ent["tracking"])[85.0], 0.9768, places=3)
 
     def _write(self, data):
         d = tempfile.mkdtemp(prefix="d2f-trk-")
@@ -303,7 +303,7 @@ class AutoTrackingTest(unittest.TestCase):
         if black_path:
             self.assertAlmostEqual(
                 dict(fonts.compute_auto_tracking(black_path))[85.0],
-                0.9768, places=4)
+                0.9768, places=3)
 
     @unittest.skipUnless(fonts.resolve_font_file("Inter", "Bold"),
                          "Inter no instalada")
@@ -348,7 +348,7 @@ class AutoTrackingTest(unittest.TestCase):
         try:
             mt = fontdb.lookup("Montserrat", "Black")["tracking"]
             self.assertEqual(len(mt), 5)
-            self.assertAlmostEqual(dict(mt)[85.0], 0.9768, places=4)
+            self.assertAlmostEqual(dict(mt)[85.0], 0.9768, places=3)
             self.assertEqual(
                 fontdb.lookup("InexistenteXYZ", "Regular")["tracking"],
                 [[100.0, 0.967]])

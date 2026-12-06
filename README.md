@@ -402,6 +402,23 @@ la variable `D2F_FONTS_JSON`) usa el esquema v2, por **familia → estilo**:
   reescriben en v2 al guardar).
 - Prioridad al buscar: **usuario → base medida incluida → métricas OpenType
   automáticas → factor por defecto (1,21)**.
+
+### Índice de fuentes del sistema (`system_fonts.json`)
+
+Al arrancar la app GTK4, la CLI o la UI web se escanea el sistema una sola vez
+por proceso (`fc-list` más `~/.local/share/fonts`, `/usr/share/fonts`,
+`/usr/local/share/fonts`) y se guarda `~/.config/design2fusion/system_fonts.json`
+(familia → estilo → ruta, con `scanned_at`). La carpeta se crea sola y el
+archivo se reescribe en cada arranque, así que un `.ttf` instalado a mano
+aparece sin reiniciar nada más.
+
+- **Subfamilias legacy**: `fc-match "Roboto:style=Thin"` devuelve
+  `Roboto-Regular` (fallback), pero el índice registra `Roboto → thin` desde
+  `Roboto,Roboto Thin|Thin,Regular|…/Roboto-Thin.ttf`. El aviso «no instalada
+  en el sistema» sólo aparece cuando falta el archivo de verdad (p. ej.
+  `Roboto ExtraLight`).
+- **Resolución instantánea**: `resolve_font_file()` consulta primero el índice;
+  `fc-match` queda como respaldo para familias que no estén en él.
   La base incluida (`d2f/data/fonts_predefinidos.json`) sólo trae lo medido en
   Resolve 21: Inter Regular 1,17, Montserrat Black 1,16, Roboto Regular
   (1,1719, `CharacterSpacing` 0,967) y **Roboto Thin** (1,1719, cs **0,968**),
