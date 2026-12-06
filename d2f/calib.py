@@ -824,7 +824,15 @@ def export_kit_frames(src, designs, folder, tmpdir, run=None,
         if not pngs:
             raise RuntimeError(
                 "figcraft-cli no exportó el PNG del frame %r" % (fid or idx))
-        comps.append(write(man, str(pngs[0]), folder))
+        # destino único de ESTE frame, escrito en la misma iteración:
+        # nada de elegir "el primer PNG" ni copiar al final del bucle
+        fname = (man.get("source") or {}).get("frame_name") or "frame"
+        frame_dir = frame_dir_name(fname)
+        kit_dir = os.path.join(folder, "Kit Calibracion", frame_dir)
+        os.makedirs(kit_dir, exist_ok=True)
+        dest = os.path.join(kit_dir, "%s.png" % safe_frame_name(fname))
+        shutil.copyfile(str(pngs[0]), dest)
+        comps.append(write(man, dest, folder))
     return comps
 
 
@@ -849,7 +857,7 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
     frame_dir = frame_dir_name(fname)
     kit_dir = os.path.join(outdir, "Kit Calibracion", frame_dir)
     os.makedirs(kit_dir, exist_ok=True)
-    dest_png = os.path.join(kit_dir, "referencia_calibracion.png")
+    dest_png = os.path.join(kit_dir, "%s.png" % safe_frame_name(fname))
     if os.path.abspath(png_path) != os.path.abspath(dest_png):
         shutil.copyfile(png_path, dest_png)
     tools = [tool_block("Referencia", "Loader", {

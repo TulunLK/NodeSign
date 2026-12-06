@@ -1577,13 +1577,13 @@ class OverlayKitTest(unittest.TestCase):
         from d2f.calib import write_overlay_kit
         m = self._manifest()
         with tempfile.TemporaryDirectory() as d:
-            png = os.path.join(d, "referencia_calibracion.png")
+            png = os.path.join(d, "Kit Demo.png")
             open(png, "wb").close()
             comp = write_overlay_kit(m, png, d, only=[("SinCal", "Regular")])
             kit = os.path.join(d, "Kit Calibracion", "Kit Demo")
             self.assertEqual(os.path.dirname(comp), kit)
             self.assertTrue(comp.endswith("calibracion_Kit Demo.comp"))
-            kit_png = os.path.join(kit, "referencia_calibracion.png")
+            kit_png = os.path.join(kit, "Kit Demo.png")
             self.assertTrue(os.path.isfile(kit_png))
             text = open(comp, encoding="utf-8").read()
         self.assertTrue(balanced(text))
@@ -1649,8 +1649,10 @@ class KitFramesTest(unittest.TestCase):
 
         def fake_run(*args):
             out = args[args.index("--out") + 1]
+            node = args[args.index("--node") + 1]
             calls.append(list(args))
-            open(os.path.join(out, "export.png"), "wb").close()
+            with open(os.path.join(out, "export.png"), "wb") as f:
+                f.write(("frame-%s" % node).encode())
 
         wrote = []
 
@@ -1658,15 +1660,54 @@ class KitFramesTest(unittest.TestCase):
             wrote.append((man["frame"]["name"], png, folder))
             return os.path.join(folder, man["frame"]["name"] + ".comp")
 
-        CAL.export_kit_frames("/d/f.figcraft", designs, "/kit", tmp,
+        kit = os.path.join(tmp, "kit")
+        CAL.export_kit_frames("/d/f.figcraft", designs, kit, tmp,
                               run=fake_run, write=fake_write)
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0][calls[0].index("--node") + 1], "11")
         self.assertEqual(calls[1][calls[1].index("--node") + 1], "22")
-        self.assertTrue(wrote[0][1].startswith(os.path.join(tmp, "f00")))
-        self.assertTrue(wrote[1][1].startswith(os.path.join(tmp, "f01")))
-        self.assertNotEqual(wrote[0][1], wrote[1][1])
-        self.assertEqual(wrote[1][0], "Frame B - Condensed")
+        self.assertEqual(
+            wrote[0][1],
+            os.path.join(kit, "Kit Calibracion", "Frame A", "Frame A.png"))
+        self.assertEqual(
+            wrote[1][1],
+            os.path.join(kit, "Kit Calibracion",
+                         "Frame B - Condensed", "Frame B - Condensed.png"))
+        with open(wrote[0][1], "rb") as f:
+            self.assertEqual(f.read(), b"frame-11")
+        with open(wrote[1][1], "rb") as f:
+            self.assertEqual(f.read(), b"frame-22")
+
+    def test_loader_apunta_al_png_del_frame(self):
+        from d2f import calib as CAL
+        tmp = tempfile.mkdtemp(prefix="d2f-kitfr2-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        designs = [
+            {"frame": {"name": "Frame A", "width": 1920.0, "height": 1080.0},
+             "source": {"frame_id": "11", "frame_name": "Frame A"},
+             "layers": []},
+            {"frame": {"name": "Frame B - Condensed", "width": 1920.0,
+                       "height": 1080.0},
+             "source": {"frame_id": "22",
+                        "frame_name": "Frame B - Condensed"},
+             "layers": []},
+        ]
+
+        def fake_run(*args):
+            out = args[args.index("--out") + 1]
+            node = args[args.index("--node") + 1]
+            with open(os.path.join(out, "x.png"), "wb") as f:
+                f.write(("frame-%s" % node).encode())
+
+        comps = CAL.export_kit_frames("/d/f.figcraft", designs, tmp, tmp,
+                                      run=fake_run)
+        self.assertEqual(len(comps), 2)
+        for comp, frame in zip(comps, ("Frame A", "Frame B - Condensed")):
+            with open(comp, encoding="utf-8") as f:
+                text = f.read()
+            png = os.path.abspath(os.path.join(
+                tmp, "Kit Calibracion", frame, frame + ".png"))
+            self.assertIn(png, text)
 
 
 class ConvertDirTest(unittest.TestCase):
