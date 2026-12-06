@@ -960,17 +960,29 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
     fname = manifest["source"].get("frame_name") or "frame"
     safe = re.sub(r"[^\w\-]+", "_", fname) or "frame"
 
+    def canon(fam, style):
+        """Par (familia, estilo) canónico y casefold.
+
+        El manifest guarda lo que escribe Figma ("Roboto" + "Condensed Thin")
+        y el estado de fuentes ya viene canonicalizado ("Roboto Condensed" +
+        "Thin"); sin esto ningún par coincidía y el kit salía sin textos.
+        """
+        f, s = fonts.split_width((fam or "").strip(), (style or "").strip())
+        return (f.casefold(), (s or "").casefold())
+
+    text_layers = [lay for lay in manifest.get("layers") or []
+                   if lay.get("text") and lay.get("visible") is not False]
     if only is None:
         only = [(s["family"], s["style"]) for s in font_status(manifest)
                 if not s["calibrated"]]
-    wanted = {(f.casefold(), (st or "").casefold()) for f, st in only}
+    wanted = {canon(f, st) for f, st in only}
     if not wanted:
         # Nunca generar un comp vacío: si todas las fuentes ya están
         # calibradas (o `only` vino vacío) se incluyen todos los textos del
         # frame para verificación/recalibración.
-        wanted = {((lay["text"].get("font_family") or "").casefold(),
-                   (lay["text"].get("font_style") or "").casefold())
-                  for lay in manifest.get("layers") or [] if lay.get("text")}
+        wanted = {canon(lay["text"].get("font_family"),
+                        lay["text"].get("font_style"))
+                  for lay in text_layers}
 
     frame_dir = frame_dir_name(fname)
     kit_dir = os.path.join(outdir, "Kit Calibracion", frame_dir)
@@ -983,17 +995,17 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
         "FormatID": lua_q("PNGFormat"),
         "MissingFrames": lua_q("Next Frames"),
     }, pos=(-160, 0))]
-    n = 0
-    for lay in manifest.get("layers") or []:
-        t = lay.get("text")
-        if not t:
-            continue
-        key = ((t.get("font_family") or "").casefold(),
-               (t.get("font_style") or "").casefold())
-        if key not in wanted:
-            continue
-        n += 1
-        name = re.sub(r"[^\w]+", "_", "Texto%d_%s" % (n, t.get("font_family") or ""))
+    picked = [lay for lay in text_layers
+              if canon(lay["text"].get("font_family"),
+                       lay["text"].get("font_style")) in wanted]
+    if not picked:
+        # resguardo final: si el filtro no dejó nada, todos los textos
+        picked = text_layers
+    for n, lay in enumerate(picked, 1):
+        t = lay["text"]
+        fam, style = fonts.split_width(t.get("font_family") or "",
+                                       t.get("font_style") or "")
+        name = re.sub(r"[^\w]+", "_", "Texto%d_%s" % (n, fam))
         name = name.strip("_") or ("Texto%d" % n)
         tools.append(textplus_block(lay, fw, fh, name, pos=(240, n * 110)))
 

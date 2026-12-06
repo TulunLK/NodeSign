@@ -14,7 +14,7 @@ import re
 import shutil
 import subprocess
 
-from . import fontdb
+from . import fontdb, fonts
 
 GRID_COLS = 5
 GRID_DX = 150
@@ -209,8 +209,12 @@ def _text_size(px, fw, fh, family=None, style=None):
 
 def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
     t = lay["text"]
-    size = _text_size(t.get("font_size_px"), fw, fh, t.get("font_family"),
-                      t.get("font_style"))
+    # Fusion busca la fuente por familia y estilo reales: el manifest trae lo
+    # que escribe Figma ("Roboto" + "Condensed Thin") y hay que separar el
+    # ancho para que coincida con el nombre instalado.
+    fam, fstyle = fonts.split_width(t.get("font_family") or "",
+                                    t.get("font_style") or "")
+    size = _text_size(t.get("font_size_px"), fw, fh, fam, fstyle)
     r, g, b = _hex_of(t.get("color"))
     cx, cy = lay["center_x"], lay["center_y"]
     cx, cy = (fw / 2.0, fh / 2.0) if CENTER_POSITIONS else (cx, cy)
@@ -244,11 +248,10 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
         "\t\t\tViewInfo = OperatorInfo {{ Pos = {{ {px}, {py} }} }},\n"
         "\t\t}},"
     ).format(name=name, fw=fw, fh=fh, styled=styled,
-             font=lua_q(t.get("font_family") or ""),
-             style=lua_q(t.get("font_style") or ""),
+             font=lua_q(fam),
+             style=lua_q(fstyle),
              size=size, track=text_tracking(t.get("font_size_px"),
-                                            t.get("font_family"),
-                                            t.get("font_style")),
+                                            fam, fstyle),
              r=r, g=g, b=b,
              cx=round(cx / fw, 6), cy=round(1.0 - cy / fh, 6),
              ang=lay.get("rotation_deg") or 0,

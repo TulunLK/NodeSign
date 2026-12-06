@@ -78,6 +78,30 @@ class KitFallbackTest(unittest.TestCase):
         self.assertEqual(text.count("= TextPlus"), 1)
         self.assertIn("Roboto Condensed", text)
 
+    def test_manifest_crudo_de_figma_casa_con_pares_canonicos(self):
+        # El manifest trae "Roboto" + "Condensed Thin" (como Figma) y las
+        # fuentes pendientes vienen canonicalizadas ("Roboto Condensed" +
+        # "Thin"): antes no coincidía ningún par y el kit salía con 0 textos.
+        m = _manifest("Fuente 2 - Condensed",
+                      [("Roboto", "Condensed Thin"),
+                       ("Roboto", "Condensed Light")])
+        with tempfile.TemporaryDirectory() as d:
+            comp = calib.write_overlay_kit(
+                m, self._png(), d, only=[("Roboto Condensed", "Thin")])
+            with open(comp, encoding="utf-8") as f:
+                text = f.read()
+            comp2 = calib.write_overlay_kit(m, self._png(), d)
+            with open(comp2, encoding="utf-8") as f:
+                text2 = f.read()
+        # un pendiente canónico casa con su capa cruda: nunca 0 nodos
+        self.assertEqual(text.count("= TextPlus"), 1)
+        self.assertNotIn('"Condensed Thin"', text)
+        self.assertNotIn('"Condensed Light"', text)
+        self.assertIn('Font = Input { Value = "Roboto Condensed" }', text)
+        self.assertIn('Style = Input { Value = "Thin" }', text)
+        # sin `only`, los dos estilos sin calibrar salen canónicos
+        self.assertEqual(text2.count("= TextPlus"), 2)
+
     def test_aviso_por_frame_sin_fuentes_pendientes(self):
         pairs = [("Roboto Condensed", "Thin")]
         self._calibrate_all(pairs)
