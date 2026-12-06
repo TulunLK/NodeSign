@@ -616,6 +616,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(port=8765):
+    try:
+        from .fonts import ensure_system_scan
+    except ImportError:
+        from d2f.fonts import ensure_system_scan
+    try:
+        ensure_system_scan()
+    except Exception:
+        pass
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print("design2fusion UI → http://127.0.0.1:%d  (Ctrl+C para salir)" % port)
     try:
