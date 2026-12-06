@@ -22,7 +22,8 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, auto_fonts,
+    from .calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, banner_text,
+                        source_label, auto_fonts,
                         calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                         design_rows, save_fonts, save_manual,
                         save_pair, spec_for, write_calibration,
@@ -710,34 +711,11 @@ class MainWindow(Adw.ApplicationWindow):
             self.font_banner.set_visible(False)
             return
         def name(s, short=False):
-            base = ("%s %s" % (s["family"], s.get("style") or "")).strip()
-            if not s.get("installed"):
-                base += (" (no instalada en el sistema)" if short else
-                         " (no instalada en el sistema — instalá el .ttf "
-                         "para verla en Fusion)")
-            return base
+            return source_label(s, short=short)
         falta_instalar = bool(bs["missing_system"])
-        ok = [name(s) for s in st if s["calibrated"]]
         missing = [name(s) for s in self._font_missing]
         esc = GLib.markup_escape_text
-        blocks = []
-        groups = banner_groups(mans)
-        for g in groups:
-            head = "<b>Frame: %s</b>" % esc(g["name"])
-            if not g["missing"]:
-                blocks.append(head + " — ✓ Todas las fuentes calibradas.")
-                continue
-            lines = [head]
-            if g["missing"]:
-                lines.append("  ⚠ Sin calibrar: "
-                             + ", ".join(name(x, short=True)
-                                         for x in g["missing"]))
-            if g["calibrated"]:
-                lines.append("  ✓ Ya calibrados: "
-                             + ", ".join(name(x, short=True)
-                                         for x in g["calibrated"]))
-            blocks.append("\n".join(lines))
-        msg = "\n\n".join(blocks)
+        msg = banner_text(banner_groups(mans), escape=esc)
         if not missing:
             self.font_banner.add_css_class("font-ok")
             self.font_banner_btn.set_visible(False)

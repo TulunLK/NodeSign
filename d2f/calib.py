@@ -593,6 +593,46 @@ VERIFIED_SOURCES = ("measured-pair", "pair", "pair-images", "pango",
                      "manual")
 
 
+def source_label(s, short=True):
+    """Nombre legible de un par (familia, estilo) con su estado en el sistema.
+
+    Si la fuente no está instalada se agrega el sufijo correspondiente: es lo
+    que el banner muestra para que el usuario sepa que debe instalarla antes
+    de calibrar.
+    """
+    base = ("%s %s" % (s.get("family") or "", s.get("style") or "")).strip()
+    if not s.get("installed", True):
+        base += (" (no instalada en el sistema)" if short else
+                 " (no instalada en el sistema — instalá el .ttf "
+                 "para verla en Fusion)")
+    return base
+
+
+def banner_text(groups, escape=None):
+    """Markup del banner de fuentes, agrupado por frame.
+
+    `groups` es lo que devuelve `banner_groups`; `escape` permite pasar el
+    escapador del toolkit (la UI usa `GLib.markup_escape_text`).
+    """
+    esc = escape or (lambda s: s)
+    blocks = []
+    for g in groups or []:
+        head = "<b>Frame: %s</b>" % esc(g.get("name") or "Frame")
+        if not g.get("missing"):
+            blocks.append(head + " — ✓ Todas las fuentes calibradas.")
+            continue
+        lines = [head]
+        lines.append("  ⚠ Sin calibrar: "
+                     + ", ".join(source_label(x, short=True)
+                                 for x in g.get("missing") or []))
+        if g.get("calibrated"):
+            lines.append("  ✓ Ya calibrados: "
+                         + ", ".join(source_label(x, short=True)
+                                     for x in g["calibrated"]))
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 def banner_groups(manifests):
     """Estado de fuentes agrupado por frame (para el banner de la app)."""
     out = []
@@ -740,6 +780,9 @@ def design_rows(manifest, frame_height=None):
     fh = float(frame_height or frame.get("height") or 1080)
     seen, out = set(), []
     for lay in manifest.get("layers") or []:
+        if lay.get("visible") is False:
+            # una capa oculta no aporta tipografía visible al diseño
+            continue
         t = lay.get("text") or {}
         fam = (t.get("font_family") or "").strip()
         style = (t.get("font_style") or "Regular").strip() or "Regular"

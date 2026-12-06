@@ -45,6 +45,16 @@ def image_fills(node):
     return [f for f in visible_fills(node) if f.get("type") == "image"]
 
 
+def _intersects(a, b):
+    """True si dos cajas {x, y, width, height} se solapan."""
+    if not a or not b:
+        return True
+    return not (a["x"] + a["width"] <= b["x"]
+                or b["x"] + b["width"] <= a["x"]
+                or a["y"] + a["height"] <= b["y"]
+                or b["y"] + b["height"] <= a["y"])
+
+
 def _svg_paths(m, node_id, dest, box, fw, fh):
     """Exporta la capa a SVG y devuelve sus subcaminos en coordenadas del comp."""
     out = m.call("export", ids=[node_id], format="svg",
@@ -184,20 +194,28 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
     doc = m.call("inspect_document", depth=0)
     doc_images = doc.get("images", 0) if isinstance(doc, dict) else 0
     units = collect_units(m, frame["id"])
+    frame_box = frame_node.get("absoluteBounds") or {}
+    clips = bool(frame_node.get("clip") or frame_node.get("clipsContent"))
 
     layers, warnings = [], []
     used = set()
-    for z, nid in enumerate(units):
+    for nid in units:
         node = m.call("get_node", id=nid, depth=0)
         if node.get("visible") is False:
             continue
+        b = node["absoluteBounds"]
+        if (clips and frame_box and b
+                and not _intersects(b, frame_box)):
+            # Un hijo que cae fuera del frame no se ve (FigCraft lo recorta):
+            # no debe contar como capa ni aportar fuentes al diagnóstico.
+            continue
+        z = len(layers)
         if image_fills(node) and not doc_images:
             raise RuntimeError(
                 "La capa %r usa una imagen pero el documento no tiene ninguna "
                 "embebida: FigCraft exportaría un placeholder de rayas grises.\n"
                 "Convertí de nuevo incluyendo la carpeta images/ junto al JSON."
                 % node.get("name"))
-        b = node["absoluteBounds"]
         name = slug(node.get("name"), used)
         png_rel = "capas/%02d_%s.png" % (z + 1, name)
         png_abs = os.path.join(outdir, png_rel)
