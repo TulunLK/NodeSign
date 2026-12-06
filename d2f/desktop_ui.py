@@ -388,6 +388,8 @@ class MainWindow(Adw.ApplicationWindow):
 
         # Drop zone
         self.drop_zone = DropZoneWidget(self.on_file_selected)
+        self.drop_zone.set_size_request(-1, 160)
+        self.drop_zone.set_vexpand(False)
         content.append(self.drop_zone)
 
         # Or divider
@@ -421,17 +423,21 @@ class MainWindow(Adw.ApplicationWindow):
         self.font_banner_label.set_wrap(True)
         self.font_banner_label.set_xalign(0.0)
         self.font_banner_label.set_hexpand(True)
+        try:
+            from gi.repository import Pango
+            self.font_banner_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        except Exception:
+            pass
         self.font_banner_btn = Gtk.Button(label="Calibrar faltantes…")
         self.font_banner_btn.set_visible(False)
         self.font_banner_btn.connect("clicked", self.on_calibrar_faltantes)
-        self.banner_scroll = Gtk.ScrolledWindow()
-        self.banner_scroll.set_policy(Gtk.PolicyType.NEVER,
-                                      Gtk.PolicyType.AUTOMATIC)
-        self.banner_scroll.set_max_content_height(180)
-        self.banner_scroll.set_propagate_natural_height(True)
-        self.banner_scroll.set_hexpand(True)
-        self.banner_scroll.set_child(self.font_banner_label)
-        self.font_banner.append(self.banner_scroll)
+        # crece de forma natural: un Box vertical, sin tope de altura
+        self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                                  spacing=8)
+        self.banner_box.set_hexpand(True)
+        self.banner_box.set_valign(Gtk.Align.CENTER)
+        self.banner_box.append(self.font_banner_label)
+        self.font_banner.append(self.banner_box)
         self.font_banner.append(self.font_banner_btn)
         self.kit_btn = Gtk.Button(label="Exportar kit de calibración…")
         self.kit_btn.set_visible(False)
