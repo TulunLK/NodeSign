@@ -106,7 +106,7 @@ exe = EXE(
 # Ejecutable CLI (opcional, mismo binario con entrypoint distinto)
 # Se usa el mismo .exe pero con --cli como argumento interno
 # -----------------------------------------------------------------------------
-# No creamos exe separado; el entrypoint 'design2fusion' en setup.py/pip
+# No creamos exe separado; el entrypoint 'nodesign' en setup.py/pip
 # ya expone cli:main. Aquí el binario único sirve para ambos:
 #   nodesign                 -> UI (--ui implícito si no hay args)
 #   nodesign --ui            -> UI

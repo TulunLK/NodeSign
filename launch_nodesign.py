@@ -3,7 +3,7 @@
 Lanzador para NodeSign - apoyo a la integración de escritorio.
 
 Uso:
-    ./launch_design2fusion.py [opciones]
+    ./launch_nodesign.py [opciones]
 
 Opciones:
     --web      Lanzar UI web (servidor + navegador) - modo legacy
