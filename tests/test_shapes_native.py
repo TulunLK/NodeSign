@@ -191,6 +191,24 @@ class NativeShapesCompTest(unittest.TestCase):
         # 10 puntos = 5 puntas alternando radio exterior e interior
         self.assertEqual(text.count("LX = 0, LY = 0"), 10)
 
+    def test_backgrounds_llevan_resolucion_del_frame(self):
+        """Sin Width/Height explícitos Fusion crea el Background 1:1 y las
+        máscaras normalizadas salen estiradas (círculo → óvalo vertical)."""
+        lay = layer("Marco", "RECTANGLE", 311, 311, 500, 500, corner=10.0)
+        lay["shape"]["stroke"] = {"color": "#FF0000@100%", "width": 4.0}
+        text = comp_text(manifest(lay))
+        # relleno + trazo = dos Background, ambos con la resolución del frame
+        self.assertEqual(text.count("= Background {"), 2)
+        self.assertEqual(text.count("Width = Input { Value = %d, }" % FW), 2)
+        self.assertEqual(text.count("Height = Input { Value = %d, }" % FH), 2)
+        self.assertEqual(
+            text.count("UseFrameFormatSettings = Input { Value = 0, }"), 2)
+        # la máscara del círculo conserva ambos ejes en píxeles
+        self.assertIn("Width = Input { Value = %s, }" % round(311 / FW, 6),
+                      text)
+        self.assertIn("Height = Input { Value = %s, }" % round(311 / FH, 6),
+                      text)
+
     def test_borde_emite_background_y_mascara_hueca(self):
         lay = layer("Marco", "RECTANGLE", 300, 200, 500, 500, corner=10.0)
         lay["shape"]["stroke"] = {"color": "#FF0000@100%", "width": 4.0}

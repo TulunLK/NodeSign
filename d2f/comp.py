@@ -268,7 +268,10 @@ def _bg_block(name, fw, fh, color, opacity, mask_name, pos):
         "\t\t\t\tGlobalOut = Input { Value = 149, },",
         "\t\t\t\tWidth = Input { Value = %d, }," % int(round(fw)),
         "\t\t\t\tHeight = Input { Value = %d, }," % int(round(fh)),
-        "\t\t\t\tUseFrameFormatSettings = Input { Value = 1, },",
+        # 0 = usar Width/Height explícitos. Con 1 Fusion toma el formato
+        # del comp y al importar el .comp lo inicializa 1:1: las
+        # máscaras normalizadas salen estiradas (círculo → óvalo).
+        "\t\t\t\tUseFrameFormatSettings = Input { Value = 0, },",
         "\t\t\t\tTopLeftRed = Input { Value = %s, }," % r,
         "\t\t\t\tTopLeftGreen = Input { Value = %s, }," % g,
         "\t\t\t\tTopLeftBlue = Input { Value = %s, }," % b,
