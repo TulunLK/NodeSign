@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import re
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -191,6 +192,22 @@ class NativeShapesCompTest(unittest.TestCase):
         # 10 puntos = 5 puntas alternando radio exterior e interior
         self.assertEqual(text.count("LX = 0, LY = 0"), 10)
 
+    def test_elipse_cuadrada_conserva_la_proporcion(self):
+        """311x311: Height va por el alto del frame y la máscara lleva su buffer."""
+        text = comp_text(manifest(layer("Circulo", "ELLIPSE", 311, 311,
+                                        700, 400)))
+        self.assertIn("EllipseMask", text)
+        self.assertIn("Width = Input { Value = %s, }" % round(311 / FW, 6), text)
+        self.assertIn("Height = Input { Value = %s, }" % round(311 / FH, 6), text)
+        # espacio de máscara explícito: sin esto Fusion asume buffer cuadrado
+        self.assertIn("MaskWidth = Input { Value = 1920, }", text)
+        self.assertIn("MaskHeight = Input { Value = 1080, }", text)
+        self.assertIn("PixelAspect = Input { Value = { 1, 1 }, }", text)
+        self.assertEqual(len(re.findall(
+            r"(?<!Mask)Width = Input \{ Value = 1920,", text)), 1)
+        self.assertEqual(len(re.findall(
+            r"(?<!Mask)Height = Input \{ Value = 1080,", text)), 1)
+
     def test_backgrounds_llevan_resolucion_del_frame(self):
         """Sin Width/Height explícitos Fusion crea el Background 1:1 y las
         máscaras normalizadas salen estiradas (círculo → óvalo vertical)."""
@@ -199,8 +216,10 @@ class NativeShapesCompTest(unittest.TestCase):
         text = comp_text(manifest(lay))
         # relleno + trazo = dos Background, ambos con la resolución del frame
         self.assertEqual(text.count("= Background {"), 2)
-        self.assertEqual(text.count("Width = Input { Value = %d, }" % FW), 2)
-        self.assertEqual(text.count("Height = Input { Value = %d, }" % FH), 2)
+        self.assertEqual(len(re.findall(
+            r"(?<!Mask)Width = Input \{ Value = %d," % FW, text)), 2)
+        self.assertEqual(len(re.findall(
+            r"(?<!Mask)Height = Input \{ Value = %d," % FH, text)), 2)
         self.assertEqual(
             text.count("UseFrameFormatSettings = Input { Value = 0, }"), 2)
         # la máscara del círculo conserva ambos ejes en píxeles

@@ -105,6 +105,10 @@ def tool_block(name, kind, values=None, conns=None, pos=(0, 0)):
             continue
         if k == "Center":
             lines.append("\t\t\t\tCenter = Input { Value = { %s, %s } }," % (v[0], v[1]))
+        elif k == "PixelAspect":
+            lines.append("\t\t\t\tPixelAspect = Input { Value = { 1, 1 }, },")
+        elif k == "ClippingMode":
+            lines.append("\t\t\t\tClippingMode = Input { Value = FuID { \"%s\" }, }," % v)
         else:
             lines.append("\t\t\t\t%s = Input { Value = %s }," % (k, v))
     for k, (src, out) in (conns or {}).items():
@@ -258,6 +262,22 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
              px=pos[0], py=pos[1])
 
 
+def _mask_space(fw, fh, ind="\t\t\t\t"):
+    """Contexto de máscara explícito: resolución y aspecto del frame.
+
+    Los comps reales de Resolve lo escriben en cada máscara. Sin estos campos
+    `EllipseMask` asume un buffer cuadrado y su Height se mide contra el ancho:
+    una capa 311x311 en 1920x1080 salía como óvalo vertical.
+    """
+    return [
+        "%sMaskWidth = Input { Value = %d, }," % (ind, int(round(fw))),
+        "%sMaskHeight = Input { Value = %d, }," % (ind, int(round(fh))),
+        "%sPixelAspect = Input { Value = { 1, 1 }, }," % ind,
+        "%sUseFrameFormatSettings = Input { Value = 1, }," % ind,
+        "%sClippingMode = Input { Value = FuID { \"None\" }, }," % ind,
+    ]
+
+
 def _bg_block(name, fw, fh, color, opacity, mask_name, pos):
     """Background sólido enmascarado; el color se hornea en TopLeft*."""
     r, g, b = _hex_of(color)
@@ -317,6 +337,7 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
             "\t\t\t\tHeight = Input { Value = %s, }," % h,
             "\t\t\t\tAngle = Input { Value = %s, }," % angle,
         ]
+        lines.extend(_mask_space(fw, fh))
         if not is_ellipse and cr > 0:
             lines.append("\t\t\t\tCornerRadius = Input { Value = %s }," % cr)
         if border:
@@ -395,7 +416,10 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
 
     # lente: la forma de la capa, encogida un pelo
     mask_kind = "EllipseMask" if is_ellipse else "RectangleMask"
-    mask_vals = {"Center": (cx, cy), "Width": w, "Height": h, "Angle": angle}
+    mask_vals = {"Center": (cx, cy), "Width": w, "Height": h, "Angle": angle,
+                 "MaskWidth": int(round(fw)), "MaskHeight": int(round(fh)),
+                 "PixelAspect": (1, 1), "UseFrameFormatSettings": 1,
+                 "ClippingMode": "None"}
     if not is_ellipse:
         mask_vals["CornerRadius"] = round(cr, 4)
     parts.append(tool_block(lens, mask_kind, mask_vals, pos=(pos[0] - 420, pos[1] + 90)))

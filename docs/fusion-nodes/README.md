@@ -1,0 +1,67 @@
+# Nodos de Fusion — referencia para NodeSign
+
+Documentación de bolsillo del formato `.comp` de DaVinci Resolve / Fusion, escrita
+a partir de comps reales generados por Resolve 21 y de las pruebas de NodeSign.
+Es la fuente que hay que consultar **antes** de tocar un nodo Lua en
+`d2f/comp.py`.
+
+## Índice
+
+| Archivo | Contenido |
+| --- | --- |
+| [shapes-and-masks.md](shapes-and-masks.md) | `Background`, `RectangleMask`, `EllipseMask`, `TriangleMask`, `PolylineMask`, bordes y `PaintMode` |
+| [text-plus.md](text-plus.md) | `TextPlus`: texto, fuente, tamaño, tracking, justificación y sombreado |
+| [compositing-and-effects.md](compositing-and-effects.md) | `Merge`, `Transform`, `Loader`, `DropShadow`, `Blur`, `Glow` y la cadena de Liquid Glass |
+
+## Sistema de coordenadas
+
+- Origen `(0, 0)` en la **esquina inferior izquierda** del frame; `(1, 1)` en la
+  superior derecha. El eje Y de Fusion crece hacia arriba, al revés que Figma,
+  Penpot y FigCraft (que miden desde arriba).
+- Centro de una capa de diseño `(cx_px, cy_px)` medido desde arriba:
+  `Center = { cx_px / frame_w, 1 - cy_px / frame_h }`.
+- Rotación: Fusion mide los grados al revés que Figma. Se emite `Angle = -rotation`.
+- `CornerRadius` de una máscara es una fracción de su **lado menor**, no píxeles.
+
+## Resolución y aspecto
+
+Fusion hereda el formato del comp salvo que se le diga lo contrario. Al importar un
+`.comp` suelto el comp nace sin formato (1:1), así que **todo nodo que dibuje píxeles
+debe declarar su resolución**:
+
+```lua
+Width = Input { Value = 1920, },
+Height = Input { Value = 1080, },
+UseFrameFormatSettings = Input { Value = 0, },   -- 0 = respetar Width/Height
+```
+
+- `UseFrameFormatSettings = 0` en `Background` y `TextPlus` es obligatorio.
+  Con `1` Fusion ignora `Width`/`Height` y usa el formato del comp: al importar,
+  ese formato es 1:1 y las máscaras normalizadas salen estiradas.
+- Las **máscaras** llevan el contexto explícito inverso: `MaskWidth`,
+  `MaskHeight`, `PixelAspect`, `UseFrameFormatSettings = 1` y `ClippingMode = None`.
+  Sin `MaskWidth`/`MaskHeight`, `EllipseMask` asume un buffer cuadrado y mide su
+  `Height` contra el ancho: un círculo 311×311 en 1920×1080 salía como óvalo.
+
+## Normalización
+
+| Magnitud | Fórmula |
+| --- | --- |
+| Ancho de máscara | `width_px / frame_w` |
+| Alto de máscara | `height_px / frame_h` |
+| Centro | `(x_px / frame_w, 1 - y_px / frame_h)` |
+| Radio de esquina | `radius_px / min(width_px, height_px)` |
+| Grosor de borde | `stroke_px / frame_w` |
+| Texto (`Size`) | `px / (frame_h × factor de fuente)` |
+
+## Reglas de autoría
+
+1. Un nodo por concepto, con el nombre de la capa original; los auxiliares llevan
+   sufijo (`Mask`, `Stroke`, `StrokeMask`, `Backdrop`, `Lens`).
+2. Colores en `Background`/`TextPlus` como floats 0–1 (`TopLeftRed`, `Red1`…), no
+   como `#RRGGBB`.
+3. Los nodos se emiten como texto Lua plano dentro de `Tools = ordered() { ... }`;
+   las conexiones usan `SourceOp` + `Source = "Output"` (las máscaras exponen
+   `"Mask"`).
+4. Todo nodo nuevo debe cubrirse con un test en `tests/test_shapes_native.py` o
+   equivalente que revise los valores emitidos.
