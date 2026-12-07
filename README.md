@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="docs/images/logo-banner.svg" width="620" alt="NodeSign">
+  <img src="docs/images/logo-banner.svg" width="620" alt="NodeSign — Any design to Fusion nodes">
 </p>
-
-<h1 align="center">NodeSign</h1>
 
 <p align="center">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
