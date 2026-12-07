@@ -5,12 +5,14 @@ Cubre la decisión pura del diálogo: el botón de cada fila persiste sólo su p
 no editó en la sesión.
 """
 
+import json
 import os
 import shutil
 import tempfile
 import unittest
 
 from d2f import calib, fontdb
+from d2f.comp import text_tracking
 
 
 def _row(fam, style, okc=False, dirty=False, px=85.0, size=0.0657, tr=0.967):
@@ -75,6 +77,16 @@ class ManualRowTest(unittest.TestCase):
                 _row("Roboto Condensed", "Light")]
         self.assertEqual(calib.row_targets(rows), [])
         self.assertFalse(os.path.exists(os.environ["D2F_FONTS_JSON"]))
+
+    def test_tracking_de_cuatro_decimales_se_conserva(self):
+        """0.9777 se guarda y se lee completo, sin redondear a 0.977."""
+        self._save(_row("Roboto", "Thin", tr=0.9777, size=0.0809))
+        with open(os.environ["D2F_FONTS_JSON"], encoding="utf-8") as f:
+            data = json.load(f)
+        esperado = [[85.0, 0.9777]]
+        self.assertEqual(data["fonts"]["Roboto"]["Thin"]["tracking"], esperado)
+        self.assertEqual(fontdb.lookup("Roboto", "Thin")["tracking"], esperado)
+        self.assertEqual(text_tracking(85, "Roboto", "Thin"), 0.9777)
 
 
 if __name__ == "__main__":

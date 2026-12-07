@@ -1370,8 +1370,9 @@ class MainWindow(Adw.ApplicationWindow):
             ssz.set_digits(6)
             ssz.set_width_chars(10)
             ssz.set_value(float(size0))
-            tr = Gtk.SpinButton.new_with_range(0.85, 1.15, 0.005)
-            tr.set_digits(3)
+            tr = Gtk.SpinButton.new_with_range(0.5, 1.5, 0.0005)
+            tr.set_digits(4)
+            tr.set_increments(0.0005, 0.005)
             tr.set_value(float(tr0) if tr0 is not None
                          else (float(pts[0][1]) if pts else 1.0))
             fac = Gtk.Label(label="")
