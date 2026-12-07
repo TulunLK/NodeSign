@@ -686,8 +686,10 @@ class MainWindow(Adw.ApplicationWindow):
                 if par not in fuentes:
                     fuentes.append(par)
         self.design_hint.set_text(
-            "Diseño analizado: %d texto(s), %d fuente(s) — "
+            "Diseño analizado: %d forma(s), %d texto(s), %d fuente(s) — "
             "Calibrar fuente… ya trae sus datos" % (
+                sum(1 for man in manifests
+                    for l in man.get("layers") or [] if l.get("shape")),
                 sum(1 for man in manifests
                     for l in man.get("layers") or [] if l.get("text")),
                 len(fuentes)))

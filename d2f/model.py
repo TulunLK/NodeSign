@@ -1,5 +1,6 @@
 """De un frame de FigCraft a manifest.json + capas PNG (esquema figma2fusion)."""
 import json
+import math
 import os
 import re
 
@@ -8,7 +9,25 @@ from .svgpath import simplify, svg_geometry, to_comp
 CONTAINERS = {"FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "SECTION"}
 
 # Formas con relleno sólido que se emiten como geometría nativa de Fusion
-SHAPE_TYPES = ("RECTANGLE", "ELLIPSE", "POLYGON", "STAR", "VECTOR", "LINE", "ARROW")
+SHAPE_TYPES = ("RECTANGLE", "ROUNDED_RECTANGLE", "ELLIPSE", "CIRCLE",
+               "TRIANGLE", "POLYGON", "STAR", "VECTOR", "LINE", "ARROW")
+
+# Alias de los formatos a las dos ramas nativas de Fusion.
+SHAPE_KIND = {
+    "RECTANGLE": "RECTANGLE",
+    "ROUNDED_RECTANGLE": "RECTANGLE",
+    "ELLIPSE": "ELLIPSE",
+    "CIRCLE": "ELLIPSE",
+    "TRIANGLE": "POLYGON",
+    "POLYGON": "POLYGON",
+    "STAR": "STAR",
+    "VECTOR": "VECTOR",
+    "LINE": "LINE",
+    "ARROW": "ARROW",
+}
+
+DEFAULT_INNER_RATIO = 0.382
+DEFAULT_POLYGON_SIDES = 5
 
 
 def slug(name, used):
@@ -140,6 +159,80 @@ def _line_height(node):
     return round(size * 1.2, 2)
 
 
+def _stroke_entry(node):
+    """{color, width} del primer trazo sólido visible, o None."""
+    for st in node.get("strokes") or []:
+        if st.get("visible") is False or st.get("type") != "solid":
+            continue
+        width = _num(node.get("strokeWeight"), 0.0) or 0.0
+        if width <= 0:
+            return None
+        return {"color": _color_at([st]) or "#FFFFFF@100%", "width": width}
+    return None
+
+
+def _shape_vertices(kind, node, box, fw, fh, shape):
+    """Vértices del contorno en coordenadas del comp (0..1, Y hacia arriba).
+
+    Respaldo cuando no se puede leer el SVG de la capa: polígonos regulares y
+    estrellas se calculan desde la caja de la capa; los vectores quedan sin
+    vértices (su geometría real solo está en el SVG).
+    """
+    if kind not in ("POLYGON", "STAR"):
+        return None
+    cx = box["x"] + box["width"] / 2.0
+    cy = box["y"] + box["height"] / 2.0
+    angles = []
+    if kind == "POLYGON":
+        n = int(shape.get("sides") or DEFAULT_POLYGON_SIDES)
+        angles = [(-90.0 + 360.0 * i / n, 1.0) for i in range(max(n, 3))]
+    else:
+        n = int(shape.get("points") or DEFAULT_POLYGON_SIDES)
+        inner = float(shape.get("inner_ratio") or DEFAULT_INNER_RATIO)
+        angles = [(-90.0 + 180.0 * i / n, 1.0 if i % 2 == 0 else inner)
+                  for i in range(max(n, 3) * 2)]
+    rot = float(node.get("rotation") or 0.0)
+    pts = []
+    for deg, scale in angles:
+        th = math.radians(deg + rot)  # Figma rota en sentido horario
+        dx = scale * (box["width"] / 2.0) * math.cos(th)
+        dy = scale * (box["height"] / 2.0) * math.sin(th)
+        pts.append([round((cx + dx) / fw, 6), round(1.0 - (cy + dy) / fh, 6)])
+    return pts
+
+
+def _shape_entry(node, box, fill, fw, fh):
+    """Metadatos editables de una forma para emitirla nativa en Fusion."""
+    raw = node.get("type")
+    kind = SHAPE_KIND.get(raw, raw)
+    out = {
+        "type": kind,
+        "source_type": raw,
+        "color": _color_at([fill]) or "#FFFFFF@100%",
+        "opacity": float(fill.get("opacity", 1.0) or 0.0),
+        "corner_radius": _num(node.get("cornerRadius"), 0.0) or 0.0,
+    }
+    if kind == "POLYGON":
+        out["sides"] = int(_num(node.get("sides") or node.get("pointCount"),
+                                DEFAULT_POLYGON_SIDES)
+                           or DEFAULT_POLYGON_SIDES)
+    if kind == "STAR":
+        out["points"] = int(_num(node.get("pointCount") or node.get("points"),
+                                 DEFAULT_POLYGON_SIDES)
+                            or DEFAULT_POLYGON_SIDES)
+        ratio = _num(node.get("innerRadius") or node.get("innerRatio"),
+                     DEFAULT_INNER_RATIO)
+        out["inner_ratio"] = min(max(float(ratio or DEFAULT_INNER_RATIO), 0.05),
+                                 0.95)
+    vertices = _shape_vertices(kind, node, box, fw, fh, out)
+    if vertices:
+        out["vertices"] = vertices
+    stroke = _stroke_entry(node)
+    if stroke:
+        out["stroke"] = stroke
+    return out
+
+
 def export_layer(m, node_id, dest, scale):
     r = m.call("export", ids=[node_id], format="png", scale=scale,
                includeBoundingBox=True, path=dest)
@@ -242,15 +335,15 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
             pass  # el texto se reconstruye como TextPlus, sin raster
         elif (node.get("type") in SHAPE_TYPES and not glass
                 and not image_fills(node) and solid_fill):
-            entry["shape"] = {
-                "type": node.get("type"),
-                "color": _color_at(visible_fills(node)) or "#FFFFFF@100%",
-                "corner_radius": node.get("cornerRadius", 0.0) or 0.0,
-            }
-            svg_rel = "capas/%02d_%s.svg" % (z + 1, name)
-            if node.get("type") not in ("RECTANGLE", "ELLIPSE"):
-                entry["shape"]["paths"] = _svg_paths(
-                    m, nid, os.path.join(outdir, svg_rel), b, fw, fh)
+            entry["shape"] = _shape_entry(node, b, solid_fill, fw, fh)
+            if entry["shape"]["type"] not in ("RECTANGLE", "ELLIPSE"):
+                svg_rel = "capas/%02d_%s.svg" % (z + 1, name)
+                try:
+                    entry["shape"]["paths"] = _svg_paths(
+                        m, nid, os.path.join(outdir, svg_rel), b, fw, fh)
+                except Exception:
+                    # sin SVG queda el contorno calculado (polígono/estrella)
+                    entry["shape"].pop("paths", None)
         elif glass:
             # El vidrio necesita dos PNG: el backdrop (con el fondo horneado)
             # y su silueta opaca para la máscara del comp.

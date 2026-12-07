@@ -39,9 +39,14 @@
 - **Text+ editables y calibrados** — el texto no se rasteriza: sale como `TextPlus`
   con contenido, familia, estilo, `Size` y `CharacterSpacing` medidos para que
   coincida con el diseño, color y posición.
-- **Formas vectoriales nativas** — rectángulos y elipses como `Background` +
-  `RectangleMask`/`EllipseMask`; polígonos, estrellas, líneas y flechas como
-  `PolylineMask` + `BezierSpline` reconstruido desde el SVG de la capa.
+- **Formas vectoriales nativas** — rectángulos (incluidos los redondeados) y
+  elipses/círculos como `Background` + `RectangleMask`/`EllipseMask`;
+  triángulos, polígonos, estrellas, líneas y flechas como `PolylineMask` +
+  `BezierSpline`, reconstruido desde el SVG de la capa o, si no hay SVG, desde
+  los vértices calculados (la estrella usa `inner_ratio` del archivo o `0.382`).
+  Cada forma conserva posición, tamaño, rotación, color y opacidad, y si tiene
+  trazo se agrega un segundo `Background` con la misma máscara en modo borde
+  (`Solid = 0` + `BorderWidth`) para editar relleno y contorno por separado.
 - **Sombras reales** — `drop shadow` del diseño → nodo `DropShadow` de ResolveFX
   (`shadowAngle`, `ShadowDistance`, `shadowBlur`, `shadowStrength`).
 - **Vidrio “Liquid Glass”** — el *background blur* de Figma se reconstruye como

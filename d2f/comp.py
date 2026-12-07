@@ -258,26 +258,10 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
              px=pos[0], py=pos[1])
 
 
-def shape_block(lay, fw, fh, name, pos=(0, 0)):
-    """Genera Background + RectangleMask (o EllipseMask) nativos de Fusion para formas."""
-    s = lay["shape"]
-    r, g, b = _hex_of(s.get("color"))
-    opacity = float(s.get("opacity", 1.0))
-    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
-                        round(1.0 - lay["center_y"] / fh, 6))
-    w = round(lay["width"] / fw, 6)
-    h = round(lay["height"] / fh, 6)
-    angle = lay.get("rotation_deg") or 0.0
-    cr = round(float(s.get("corner_radius") or 0.0) / min(lay["width"], lay["height"]) if min(lay["width"], lay["height"]) > 0 else 0.0, 4)
-    cr = min(max(cr, 0.0), 0.5)
-
-    is_ellipse = s.get("type") == "ELLIPSE"
-    mask_kind = "EllipseMask" if is_ellipse else "RectangleMask"
-    mask_name = name + "Mask"
-
-    # En Fusion, un Background conectado a una Mask genera la forma vectorial con color sólido.
-    # El Background lleva EffectMask conectado a la máscara.
-    bg_lines = [
+def _bg_block(name, fw, fh, color, opacity, mask_name, pos):
+    """Background sólido enmascarado; el color se hornea en TopLeft*."""
+    r, g, b = _hex_of(color)
+    return [
         "\t\t%s = Background {" % name,
         "\t\t\tCtrlWZoom = false,",
         "\t\t\tInputs = {",
@@ -298,27 +282,66 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
         "\t\t},",
     ]
 
-    mask_lines = [
-        "\t\t%s = %s {" % (mask_name, mask_kind),
-        "\t\t\tCtrlWZoom = false,",
-        "\t\t\tInputs = {",
-        "\t\t\t\tCenter = Input { Value = { %s, %s } }," % (cx, cy),
-        "\t\t\t\tWidth = Input { Value = %s, }," % w,
-        "\t\t\t\tHeight = Input { Value = %s, }," % h,
-        "\t\t\t\tAngle = Input { Value = %s, }," % angle,
-    ]
-    if not is_ellipse and cr > 0:
-        mask_lines.append("\t\t\t\tCornerRadius = Input { Value = %s }," % cr)
 
-    # Posicionamos la máscara un poco a la izquierda o arriba del background en el nodo flow
-    mask_pos = (pos[0] - 80, pos[1])
-    mask_lines.extend([
-        "\t\t\t},",
-        "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % mask_pos,
-        "\t\t},",
-    ])
+def _stroke_width_norm(lay, fw):
+    st = (lay.get("shape") or {}).get("stroke") or {}
+    return round(float(st.get("width") or 0.0) / fw, 6)
 
-    return "\n".join(bg_lines + mask_lines)
+
+def shape_block(lay, fw, fh, name, pos=(0, 0)):
+    """Genera Background + RectangleMask (o EllipseMask) nativos de Fusion para formas."""
+    s = lay["shape"]
+    opacity = float(s.get("opacity", 1.0))
+    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
+                        round(1.0 - lay["center_y"] / fh, 6))
+    w = round(lay["width"] / fw, 6)
+    h = round(lay["height"] / fh, 6)
+    # Fusion mide el ángulo al revés que Figma/Penpot.
+    angle = -(lay.get("rotation_deg") or 0.0)
+    cr = round(float(s.get("corner_radius") or 0.0) / min(lay["width"], lay["height"]) if min(lay["width"], lay["height"]) > 0 else 0.0, 4)
+    cr = min(max(cr, 0.0), 0.5)
+
+    is_ellipse = s.get("type") in ("ELLIPSE", "CIRCLE")
+    mask_kind = "EllipseMask" if is_ellipse else "RectangleMask"
+
+    def mask_lines(mname, border=None):
+        lines = [
+            "\t\t%s = %s {" % (mname, mask_kind),
+            "\t\t\tCtrlWZoom = false,",
+            "\t\t\tInputs = {",
+            "\t\t\t\tCenter = Input { Value = { %s, %s } }," % (cx, cy),
+            "\t\t\t\tWidth = Input { Value = %s, }," % w,
+            "\t\t\t\tHeight = Input { Value = %s, }," % h,
+            "\t\t\t\tAngle = Input { Value = %s, }," % angle,
+        ]
+        if not is_ellipse and cr > 0:
+            lines.append("\t\t\t\tCornerRadius = Input { Value = %s }," % cr)
+        if border:
+            # Borde: misma silueta hueca con el grosor del trazo.
+            lines.extend([
+                "\t\t\t\tSolid = Input { Value = 0, },",
+                "\t\t\t\tBorderWidth = Input { Value = %s, }," % border,
+            ])
+        lines.extend([
+            "\t\t\t},",
+            "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % (
+                pos[0] - 80, pos[1]),
+            "\t\t},",
+        ])
+        return lines
+
+    parts = _bg_block(name, fw, fh, s.get("color"), opacity,
+                      name + "Mask", pos)
+    parts.extend(mask_lines(name + "Mask"))
+
+    border = _stroke_width_norm(lay, fw)
+    if border > 0:
+        st = s["stroke"]
+        parts.extend(_bg_block(name + "Stroke", fw, fh, st.get("color"),
+                               opacity, name + "StrokeMask",
+                               (pos[0], pos[1] + 90)))
+        parts.extend(mask_lines(name + "StrokeMask", border=border))
+    return "\n".join(parts)
 
 
 def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
@@ -454,46 +477,23 @@ def _polyline_input(points, ind="\t"):
 
 
 def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
-    """Background relleno con la silueta real de la capa (PolygonMask por subcamino)."""
+    """Background relleno con la silueta real de la capa (PolylineMask)."""
     s = lay["shape"]
-    r, g, b = _hex_of(s.get("color"))
-    opacity = float(s.get("opacity", 1.0))
     paths = [p for p in s.get("paths") or [] if len(p.get("points") or []) >= 3]
+    if not paths and len(s.get("vertices") or []) >= 3:
+        # Respaldo calculado (polígono regular / estrella) cuando no hay SVG.
+        paths = [{"closed": True, "points": s["vertices"]}]
     if not paths:
         return None
     # Un solo contorno: Fusion necesita una máscara por contorno y el relleno
     # solo admite una; los contornos extra se avisan en generate_comp.
     paths = paths[:1]
+    opacity = float(s.get("opacity", 1.0))
+    border = _stroke_width_norm(lay, fw)
 
-    last = name + "Mask"
-    bg_lines = [
-        "\t\t%s = Background {" % name,
-        "\t\t\tCtrlWZoom = false,",
-        "\t\t\tInputs = {",
-        "\t\t\t\tGlobalOut = Input { Value = 149, },",
-        "\t\t\t\tWidth = Input { Value = %d, }," % int(round(fw)),
-        "\t\t\t\tHeight = Input { Value = %d, }," % int(round(fh)),
-        "\t\t\t\tUseFrameFormatSettings = Input { Value = 1, },",
-        "\t\t\t\tTopLeftRed = Input { Value = %s, }," % r,
-        "\t\t\t\tTopLeftGreen = Input { Value = %s, }," % g,
-        "\t\t\t\tTopLeftBlue = Input { Value = %s, }," % b,
-        "\t\t\t\tTopLeftAlpha = Input { Value = %s, }," % opacity,
-        "\t\t\t\tEffectMask = Input {",
-        "\t\t\t\t\tSourceOp = %s," % lua_q(last),
-        "\t\t\t\t\tSource = \"Mask\",",
-        "\t\t\t\t},",
-        "\t\t\t},",
-        "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % pos,
-        "\t\t},",
-    ]
-
-    mask_lines = []
-    # Un Background y una máscara por subcamino: PolylineMask + BezierSpline.
-    # Fusion liga la máscara al spline por `Polyline -> Source = "Value"`.
-    for i, p in enumerate(paths, 1):
-        mname = name + "Mask%d" % i if len(paths) > 1 else name + "Mask"
+    def polyline_tools(mname, offset, border=None):
         spline = mname + "Polyline"
-        mask_lines.extend([
+        lines = [
             "\t\t%s = PolylineMask {" % mname,
             "\t\t\tDrawMode = \"InsertAndModify\",",
             "\t\t\tDrawMode2 = \"InsertAndModify\",",
@@ -505,6 +505,13 @@ def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
             "\t\t\t\tPixelAspect = Input { Value = { 1, 1 }, },",
             "\t\t\t\tUseFrameFormatSettings = Input { Value = 1, },",
             "\t\t\t\tClippingMode = Input { Value = FuID { \"None\" }, },",
+        ]
+        if border:
+            lines.extend([
+                "\t\t\t\tSolid = Input { Value = 0, },",
+                "\t\t\t\tBorderWidth = Input { Value = %s, }," % border,
+            ])
+        lines.extend([
             "\t\t\t\tPolyline = Input {",
             "\t\t\t\t\tSourceOp = %s," % lua_q(spline),
             "\t\t\t\t\tSource = \"Value\",",
@@ -516,7 +523,7 @@ def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
             "\t\t\t\t},",
             "\t\t\t},",
             "\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % (
-                pos[0] - 80 * i, pos[1]),
+                pos[0] - 80, pos[1] + offset),
             "\t\t},",
             "\t\t%s = BezierSpline {" % spline,
             "\t\t\tSplineColor = { Red = 173, Green = 255, Blue = 47 },",
@@ -524,11 +531,22 @@ def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
             "\t\t\tNameSet = true,",
             "\t\t\tKeyFrames = {",
             "\t\t\t\t[0] = { 0, Flags = { Linear = true, LockedY = true }, "
-            "Value = " + _polyline_input(p["points"], ind="\t\t\t\t\t\t") + " }",
+            "Value = " + _polyline_input(paths[0]["points"], ind="\t\t\t\t\t\t") + " },",
             "\t\t\t},",
             "\t\t},",
         ])
-    return "\n".join(bg_lines + mask_lines)
+        return lines
+
+    parts = _bg_block(name, fw, fh, s.get("color"), opacity,
+                      name + "Mask", pos)
+    parts.extend(polyline_tools(name + "Mask", 0))
+    if border > 0:
+        st = s["stroke"]
+        parts.extend(_bg_block(name + "Stroke", fw, fh, st.get("color"),
+                               opacity, name + "StrokeMask",
+                               (pos[0], pos[1] + 120)))
+        parts.extend(polyline_tools(name + "StrokeMask", 120, border=border))
+    return "\n".join(parts)
 
 
 # -----------------------------------------------------------------------------
@@ -1070,7 +1088,8 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
             created.append(name)
         elif lay.get("shape"):
             block = (polygon_shape_block(lay, fw, fh, name, pos=pos)
-                     if lay["shape"].get("paths")
+                     if (lay["shape"].get("paths")
+                         or lay["shape"].get("vertices"))
                      else shape_block(lay, fw, fh, name, pos=pos))
             if block is None:
                 log("  aviso: la forma %r no tiene contorno válido; queda fuera"

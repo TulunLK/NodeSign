@@ -1950,9 +1950,13 @@ class BannerGroupsTest(unittest.TestCase):
         import d2f.calib as C
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
+        old = os.environ.get("D2F_FONTS_JSON")
         os.environ["D2F_FONTS_JSON"] = os.path.join(d, "fonts.json")
-        self.addCleanup(os.environ.pop, "D2F_FONTS_JSON", None)
         from d2f import fontdb
+        self.addCleanup(fontdb.invalidate)
+        self.addCleanup(lambda: os.environ.__setitem__("D2F_FONTS_JSON", old)
+                        if old is not None
+                        else os.environ.pop("D2F_FONTS_JSON", None))
         fontdb.save("Calibrada", "Regular", {"size_scale": 1.17,
                                              "tracking": [[85, 1.0]],
                                              "source": "manual"})

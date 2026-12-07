@@ -96,6 +96,7 @@ def _figma(src, frame, out, scale, make_comp, make_kit, log, text_anim="none",
         "layers": len(manifest["layers"]),
         "glass_layers": sum(1 for l in manifest["layers"] if l.get("glass")),
         "text_layers": sum(1 for l in manifest["layers"] if l.get("text")),
+        "shape_layers": sum(1 for l in manifest["layers"] if l.get("shape")),
         "manifest": os.path.join(outdir, "manifest.json"),
         "referencia": None,
         "comp": comp,
@@ -131,6 +132,7 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
                     "layers": sum(r["layers"] for r in res),
                     "text_layers": sum(r["text_layers"] for r in res),
                     "glass_layers": sum(r["glass_layers"] for r in res),
+                    "shape_layers": sum(r.get("shape_layers", 0) for r in res),
                     "src": src, "uncalibrated_fonts": [],
                     "auto_fonts": [], "comp": None, "kit": [], "warnings": []}
         fr = pick_frame(meta, name=None if fid else frame, frame_id=fid, page=page)
@@ -158,6 +160,7 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
             "layers": len(manifest["layers"]),
             "glass_layers": sum(1 for l in manifest["layers"] if l.get("glass")),
             "text_layers": sum(1 for l in manifest["layers"] if l.get("text")),
+            "shape_layers": sum(1 for l in manifest["layers"] if l.get("shape")),
             "manifest": os.path.join(outdir, "manifest.json"),
             "referencia": os.path.join(outdir, "referencia.png"),
             "comp": comp,
@@ -232,8 +235,9 @@ def _print(res):
     print("frame   : %s (%sx%s)" % (res["frame"]["name"],
                                     res["frame"]["width"], res["frame"]["height"]))
     print("salida  : %s" % res["outdir"])
-    print("capas   : %d (%d de vidrio, %d de texto)"
-          % (res["layers"], res["glass_layers"], res["text_layers"]))
+    print("capas   : %d (%d forma(s), %d de vidrio, %d de texto)"
+          % (res["layers"], res.get("shape_layers", 0),
+             res["glass_layers"], res["text_layers"]))
     print("manifest: %s" % res["manifest"])
     print("comp    : %s" % (res["comp"] or "no generado"))
     print("kit     : %d .setting en %s" % (len(res["kit"]), os.path.join(res["outdir"], "kit")))
