@@ -7,7 +7,7 @@ aquí porque necesita la silueta del diseño: eso lo resuelve el .comp.
 
 import os
 
-OUT_BASE = os.path.expanduser("~/Documentos/MotionGraphic/design2fusion")
+OUT_BASE = os.path.expanduser("~/Documentos/MotionGraphic/NodeSign")
 
 MEDIA_IN = """{
 \tTools = ordered() {

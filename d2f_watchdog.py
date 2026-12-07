@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Watchdog para auto-actualización de design2fusion UI.
+Watchdog para auto-actualización de NodeSign UI.
 
 Monitorea el directorio `d2f/` y reinicia el servidor HTTP cuando detecta
 cambios en archivos .py. Diseñado para correr junto al servidor en el
@@ -151,7 +151,7 @@ def wait_for_server(timeout=15):
 def main():
     import argparse
     global PORT
-    parser = argparse.ArgumentParser(description="design2fusion watchdog")
+    parser = argparse.ArgumentParser(description="NodeSign watchdog")
     parser.add_argument("--serve-only", action="store_true", help="Solo servidor, sin watchdog")
     parser.add_argument("--watch-only", action="store_true", help="Solo watchdog, servidor externo")
     parser.add_argument("--port", type=int, default=PORT, help="Puerto del servidor")

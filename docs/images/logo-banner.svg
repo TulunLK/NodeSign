@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="220" viewBox="0 0 960 220" role="img" aria-label="NodeSign — Any design to Fusion nodes">
+  <defs>
+    <linearGradient id="bg" x1="30" y1="20" x2="150" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1E2230"/>
+      <stop offset="1" stop-color="#12151E"/>
+    </linearGradient>
+    <linearGradient id="link" x1="62" y1="96" x2="126" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- marca -->
+  <g transform="translate(28, 34) scale(0.6)">
+    <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)" stroke="#2D3346" stroke-width="3"/>
+    <path d="M84 116 C 116 84, 140 156, 172 124" fill="none" stroke="url(#link)"
+          stroke-width="11" stroke-linecap="round"/>
+    <rect x="62" y="78" width="16" height="100" rx="8" fill="#38BDF8"/>
+    <rect x="58.5" y="74.5" width="7" height="7" rx="1.5" fill="#0B1220" stroke="#38BDF8" stroke-width="2.5"/>
+    <rect x="58.5" y="174.5" width="7" height="7" rx="1.5" fill="#0B1220" stroke="#38BDF8" stroke-width="2.5"/>
+    <path d="M34 112 L62 128 L34 144 Z" fill="#38BDF8"/>
+    <rect x="178" y="78" width="16" height="100" rx="8" fill="#F59E0B"/>
+    <path d="M194 112 L222 128 L194 144 Z" fill="#F59E0B"/>
+    <circle cx="186" cy="128" r="5.5" fill="#0B1220" stroke="#F59E0B" stroke-width="3"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="212" y="118" font-family="Inter, Montserrat, 'DejaVu Sans', sans-serif"
+        font-size="72" font-weight="800" letter-spacing="-1.5">
+    <tspan fill="#38BDF8">Node</tspan><tspan fill="#F59E0B">Sign</tspan>
+  </text>
+  <text x="214" y="152" font-family="Inter, Montserrat, 'DejaVu Sans', sans-serif"
+        font-size="16" font-weight="600" letter-spacing="4.5" fill="#8A93A6">
+    ANY DESIGN → FUSION NODES
+  </text>
+</svg>

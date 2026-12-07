@@ -1,0 +1,4 @@
+[console_scripts]
+d2f = d2f.cli:main
+design2fusion = d2f.cli:main
+nodesign = d2f.cli:main

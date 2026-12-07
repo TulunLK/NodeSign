@@ -2,7 +2,7 @@
 
 Genera una ficha por macro con su rol, el archivo .setting del que sale, la
 tabla de controles expuestos (con su nodo interno, default y rango) y cómo
-usarla desde design2fusion. No redistribuye la macro: el .setting se lee del
+usarla desde NodeSign. No redistribuye la macro: el .setting se lee del
 equipo donde está instalada.
 """
 import os
@@ -49,7 +49,7 @@ def macro_markdown(preset):
 
     if info["role"] == "text":
         lines += ["", "## Uso", "", "```bash",
-                  "design2fusion diseno.figcraft --frame \"Slide\" --text-anim %s"
+                  "nodesign diseno.figcraft --frame \"Slide\" --text-anim %s"
                   % preset, "```"]
     else:
         example = ""
@@ -60,10 +60,10 @@ def macro_markdown(preset):
                     name, _num(default) if default is not None else "1")
                 break
         lines += ["", "## Uso", "", "```bash",
-                  "design2fusion diseno.figcraft --frame \"Slide\" --effect %s%s"
+                  "nodesign diseno.figcraft --frame \"Slide\" --effect %s%s"
                   % (preset, example), "",
                   "# todos los controles de la tabla:",
-                  "design2fusion --list-macro-params %s" % preset, "```",
+                  "nodesign --list-macro-params %s" % preset, "```",
                   "", "## Inyección", "",
                   "El nodo de la capa se conecta a la entrada `MainInput1` del "
                   "grupo (en su tool interno, p. ej. `PipeRouter1.Input`) y los "

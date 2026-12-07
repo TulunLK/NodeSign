@@ -3,12 +3,12 @@ en Fusion y los compara con la referencia independiente de Pango (los mismos
 contornos, sin Fusion de por medio).
 
 Flujo:
-  1. design2fusion --calibrate-font "Montserrat:Black" "Inter:Regular" -o DIR
+  1. nodesign --calibrate-font "Montserrat:Black" "Inter:Regular" -o DIR
      -> DIR/calibracion.comp + DIR/calibracion.json
   2. Abrir el comp en Resolve y exportar un frame PNG 1920x1080.
-  3. design2fusion --measure-calibration DIR/frame.png
+  3. nodesign --measure-calibration DIR/frame.png
      (agregar --write-fonts para guardar los factores en
-      ~/.config/design2fusion/fonts.json)
+      ~/.config/nodesign/fonts.json)
 """
 import json
 import os
@@ -37,7 +37,7 @@ def _band_half(px):
     return int(min(px * 0.62, dist * 1080 * 0.45))
 MAX_FONTS = 1
 FW, FH = 1920.0, 1080.0
-FONTS_JSON = "~/.config/design2fusion/fonts.json"
+FONTS_JSON = "~/.config/nodesign/fonts.json"
 
 
 def _today():

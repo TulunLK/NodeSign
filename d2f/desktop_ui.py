@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Aplicación de escritorio nativa GTK4 para design2fusion.
+Aplicación de escritorio nativa GTK4 para NodeSign.
 No usa servidor web ni navegador: es una app GTK real.
 """
 
@@ -57,7 +57,7 @@ except ImportError:
 # -----------------------------------------------------------------------------
 # Constantes y utilidades
 # -----------------------------------------------------------------------------
-APP_ID = "com.tulunlk.design2fusion"
+APP_ID = "com.tulunlk.nodesign"
 SUPPORTED_EXTS = [".figcraft", ".penpot", ".fig", ".json", ".zip"]
 SUPPORTED_FILTERS = "*.figcraft,*.penpot,*.fig,*.json,*.zip"
 
@@ -340,9 +340,9 @@ def _version_box():
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app)
-        self.set_title("design2fusion")
+        self.set_title("NodeSign")
         self.set_default_size(1000, 950)
-        self.set_icon_name("design2fusion")
+        self.set_icon_name("nodesign")
 
         # Variables de estado
         self.current_file = None
@@ -363,7 +363,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         # Header bar (Adw): solo el título; la versión va en el cuerpo
         header = Adw.HeaderBar()
-        header.set_title_widget(Gtk.Label(label="design2fusion"))
+        header.set_title_widget(Gtk.Label(label="NodeSign"))
         main_box.append(header)
         GLib.timeout_add(700, self._check_updates)
 
@@ -395,7 +395,7 @@ class MainWindow(Adw.ApplicationWindow):
         title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         title_box.set_halign(Gtk.Align.CENTER)
 
-        title = Gtk.Label(label="design2fusion")
+        title = Gtk.Label(label="NodeSign")
         title.add_css_class("main-title")
 
         subtitle = Gtk.Label(label="Figma · Penpot · FigCraft → nodos de Fusion (DaVinci Resolve)")
@@ -577,7 +577,7 @@ class MainWindow(Adw.ApplicationWindow):
         
         out_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.out_entry = Gtk.Entry()
-        self.out_entry.set_placeholder_text("Por defecto: ~/Documentos/MotionGraphic/design2fusion/<frame>")
+        self.out_entry.set_placeholder_text("Por defecto: ~/Documentos/MotionGraphic/NodeSign/<frame>")
         self.out_entry.set_hexpand(True)
         
         self.out_btn = Gtk.Button(label="Examinar…")
@@ -782,7 +782,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.font_banner.remove_css_class("font-warn")
         self.font_banner.add_css_class("font-ok")
         self.font_banner_label.set_text(
-            "✓ Fuente(s) instalada(s) correctamente. Reiniciá design2fusion "
+            "✓ Fuente(s) instalada(s) correctamente. Reiniciá NodeSign "
             "(y DaVinci Resolve si está abierto) para que detecte los cambios.")
         self.restart_btn.set_visible(True)
         self.install_btn.set_visible(False)
@@ -1641,7 +1641,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         dialog = Adw.MessageDialog(
             heading="Actualizado",
-            body=(msg + "\n\n¿Reiniciar design2fusion para usar la versión nueva?"),
+            body=(msg + "\n\n¿Reiniciar NodeSign para usar la versión nueva?"),
         )
         dialog.add_response("later", "Después")
         dialog.add_response("restart", "Reiniciar ahora")

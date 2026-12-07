@@ -21,7 +21,7 @@ def is_git_install(directory=None):
 
 
 def _http_get(url, timeout=8):
-    req = urllib.request.Request(url, headers={"User-Agent": "design2fusion"})
+    req = urllib.request.Request(url, headers={"User-Agent": "NodeSign"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8")
 

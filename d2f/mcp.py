@@ -26,7 +26,7 @@ def find_cli():
 
 
 class MCP:
-    def __init__(self, args=None, client_name="design2fusion",
+    def __init__(self, args=None, client_name="nodesign",
                  read_roots=(), write_roots=()):
         base = list(args or [])
         # FigCraft >= 0.19 exige los roots de automatización en modo headless;

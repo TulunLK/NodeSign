@@ -86,7 +86,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name="design2fusion",
+    name="nodesign",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -99,7 +99,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=str(APP_DIR / "d2f.png") if (APP_DIR / "d2f.png").exists() else None,
+    icon=str(APP_DIR / "nodesign.png") if (APP_DIR / "nodesign.png").exists() else None,
 )
 
 # -----------------------------------------------------------------------------
@@ -108,9 +108,9 @@ exe = EXE(
 # -----------------------------------------------------------------------------
 # No creamos exe separado; el entrypoint 'design2fusion' en setup.py/pip
 # ya expone cli:main. Aquí el binario único sirve para ambos:
-#   design2fusion            -> UI (--ui implícito si no hay args)
-#   design2fusion --ui       -> UI
-#   design2fusion archivo... -> CLI
+#   nodesign                 -> UI (--ui implícito si no hay args)
+#   nodesign --ui            -> UI
+#   nodesign archivo...      -> CLI
 # La lógica está en cli.py y ui.py (if __name__ == "__main__")
 
 # -----------------------------------------------------------------------------
@@ -118,12 +118,12 @@ exe = EXE(
 # -----------------------------------------------------------------------------
 # app = BUNDLE(
 #     exe_ui,
-#     name="design2fusion.app",
-#     icon=str(APP_DIR / "d2f.png"),
-#     bundle_identifier="com.tulunlk.design2fusion",
+#     name="NodeSign.app",
+#     icon=str(APP_DIR / "nodesign.png"),
+#     bundle_identifier="com.tulunlk.nodesign",
 #     info_plist={
-#         "CFBundleName": "design2fusion",
-#         "CFBundleDisplayName": "design2fusion",
+#         "CFBundleName": "NodeSign",
+#         "CFBundleDisplayName": "NodeSign",
 #         "CFBundleVersion": "0.2.0",
 #         "CFBundleShortVersionString": "0.2.0",
 #         "NSHighResolutionCapable": True,

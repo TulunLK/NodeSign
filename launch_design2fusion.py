@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lanzador para design2fusion - apoyo a la integración de escritorio.
+Lanzador para NodeSign - apoyo a la integración de escritorio.
 
 Uso:
     ./launch_design2fusion.py [opciones]
@@ -44,7 +44,7 @@ def find_server_proc():
 def start_web_ui():
     """Inicia el servidor web si no está corriendo."""
     proc = subprocess.Popen(
-        [os.path.expanduser("~/.local/bin/design2fusion"), "--ui"],
+        [os.path.expanduser("~/.local/bin/nodesign"), "--ui"],
         cwd=APP_DIR,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -70,13 +70,15 @@ def wait_for_server(timeout=15):
 
 def launch_desktop():
     """Lanza la app GTK4 nativa directamente."""
-    exe = os.path.expanduser("~/.local/bin/design2fusion")
+    exe = os.path.expanduser("~/.local/bin/nodesign")
     if not os.path.exists(exe):
-        exe = os.path.join(APP_DIR, "dist", "design2fusion")
-    
+        exe = os.path.expanduser("~/.local/bin/design2fusion")
     if not os.path.exists(exe):
-        print("Error: No se encontró el ejecutable design2fusion")
-        print(f"Busqué en: ~/.local/bin/design2fusion y dist/design2fusion")
+        exe = os.path.join(APP_DIR, "dist", "nodesign")
+
+    if not os.path.exists(exe):
+        print("Error: No se encontró el ejecutable nodesign")
+        print("Busqué en: ~/.local/bin/nodesign, ~/.local/bin/design2fusion y dist/nodesign")
         return 1
     
     # Ejecutar directamente - la app GTK corre en primer plano
@@ -85,7 +87,7 @@ def launch_desktop():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Lanzador design2fusion",
+        description="Lanzador NodeSign",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__
     )
@@ -98,7 +100,7 @@ def main():
         # Modo web - iniciar servidor y abrir navegador
         proc = find_server_proc()
         if proc:
-            print(f"design2fusion ya está corriendo (PID {proc})")
+            print(f"NodeSign ya está corriendo (PID {proc})")
         else:
             proc = start_web_ui()
         

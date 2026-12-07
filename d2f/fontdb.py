@@ -16,8 +16,10 @@ valor por defecto del generador.
 """
 import json
 import os
+import shutil
 
-DEFAULT_USER_PATH = "~/.config/design2fusion/fonts.json"
+DEFAULT_USER_PATH = "~/.config/nodesign/fonts.json"
+LEGACY_USER_PATH = "~/.config/design2fusion/fonts.json"
 PREDEF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "data", "fonts_predefinidos.json")
 ANY_STYLE = "*"
@@ -28,9 +30,33 @@ AUTO_TRACKING = 0.967
 _CACHE = {}
 
 
+def migrate_config(new_path=None, old_path=None):
+    """Copia la config de la marca vieja si la nueva todavía no existe.
+
+    `design2fusion` guardaba en ~/.config/design2fusion; `NodeSign` usa
+    ~/.config/nodesign. Se copia una sola vez para no perder las fuentes
+    calibradas. Devuelve True si migró algo.
+    """
+    new = os.path.expanduser(new_path or DEFAULT_USER_PATH)
+    old = os.path.expanduser(old_path or LEGACY_USER_PATH)
+    if new == old or os.path.exists(new) or not os.path.isfile(old):
+        return False
+    try:
+        parent = os.path.dirname(new)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        shutil.copy2(old, new)
+        return True
+    except OSError:
+        return False
+
+
 def user_path():
-    return os.path.expanduser(os.environ.get("D2F_FONTS_JSON")
-                              or DEFAULT_USER_PATH)
+    raw = os.environ.get("D2F_FONTS_JSON")
+    if raw:
+        return os.path.expanduser(raw)
+    migrate_config()
+    return os.path.expanduser(DEFAULT_USER_PATH)
 
 
 def _read(path):

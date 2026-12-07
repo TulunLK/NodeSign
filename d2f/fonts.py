@@ -148,7 +148,8 @@ def resolve_family(family, style=None):
     }
 
 
-SYSTEM_FONTS_JSON = "~/.config/design2fusion/system_fonts.json"
+SYSTEM_FONTS_JSON = "~/.config/nodesign/system_fonts.json"
+LEGACY_SYSTEM_FONTS_JSON = "~/.config/design2fusion/system_fonts.json"
 # v2: respeta las variantes de ancho (Roboto Condensed ya no cae en Roboto).
 # Un índice sin esta versión se descarta y se vuelve a escanear al arrancar.
 INDEX_VERSION = 2
@@ -161,9 +162,26 @@ def _style_key(style):
     return "".join(ch for ch in (style or "").lower() if ch.isalnum())
 
 
+def _migrate_system_fonts():
+    """Copia el índice de fuentes de design2fusion si NodeSign aún no tiene."""
+    new = os.path.expanduser(SYSTEM_FONTS_JSON)
+    old = os.path.expanduser(LEGACY_SYSTEM_FONTS_JSON)
+    if new == old or os.path.exists(new) or not os.path.isfile(old):
+        return False
+    try:
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        shutil.copy2(old, new)
+        return True
+    except OSError:
+        return False
+
+
 def _fonts_json_path():
-    return os.path.expanduser(os.environ.get("D2F_SYSTEM_FONTS_JSON")
-                              or SYSTEM_FONTS_JSON)
+    raw = os.environ.get("D2F_SYSTEM_FONTS_JSON")
+    if raw:
+        return os.path.expanduser(raw)
+    _migrate_system_fonts()
+    return os.path.expanduser(SYSTEM_FONTS_JSON)
 
 
 def _split_family_style(name):
@@ -216,7 +234,7 @@ def _index_line(index, families, styles, path):
 def scan_system_fonts(force=True):
     """Inventario {familia: {estilo_normalizado: ruta}} de fuentes instaladas.
 
-    Se guarda en ~/.config/design2fusion/system_fonts.json (crea la carpeta).
+    Se guarda en ~/.config/nodesign/system_fonts.json (crea la carpeta).
     Con force=False devuelve el índice en memoria o el JSON sin reescanear.
     """
     global _SYSTEM_INDEX, _SCAN_DONE

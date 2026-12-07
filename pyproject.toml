@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "design2fusion"
+name = "nodesign"
 version = "0.2.0"
 description = "Convierte diseños de Figma, Penpot y FigCraft en nodos de Fusion"
 readme = "README.md"
@@ -12,10 +12,13 @@ license = { text = "MIT" }
 dependencies = ["Pillow"]
 
 [project.scripts]
+nodesign = "d2f.cli:main"
+# Alias de compatibilidad con la marca anterior.
 design2fusion = "d2f.cli:main"
+d2f = "d2f.cli:main"
 
 [tool.setuptools]
 packages = ["d2f"]
 
 [tool.setuptools.package-data]
-d2f = ["data/*.json"]
+d2f = ["data/*.json", "data/*.svg", "data/*.png"]

@@ -195,13 +195,13 @@ def _print_uncalibrated(res):
               " exactas:")
         for f in auto:
             spec = "%s:%s" % (f["family"], f.get("style") or "Regular")
-            print('            1) design2fusion --calibrate-font "%s" -o '
+            print('            1) nodesign --calibrate-font "%s" -o '
                   './calibracion' % spec)
             print("            2) abrí el .comp en Resolve, exportá un PNG"
                   " 1920x1080 y corré:")
-            print("               design2fusion --measure-calibration "
+            print("               nodesign --measure-calibration "
                   "./calibracion/render.png --write-fonts")
-            print('            3) o ajuste rápido: design2fusion --set-font '
+            print('            3) o ajuste rápido: nodesign --set-font '
                   '"%s" --size-scale <valor> --font-tracking <valor>' % spec)
     fonts = res.get("uncalibrated_fonts") or []
     if not fonts:
@@ -212,7 +212,7 @@ def _print_uncalibrated(res):
     print("          calibralas una vez (diseño + un .comp de Fusion con la"
           " misma fuente):")
     for f in fonts:
-        print('          design2fusion --calibrate-pair "%s" --fusion-comp '
+        print('          nodesign --calibrate-pair "%s" --fusion-comp '
               'Fusion.comp --layer "%s"' % (res.get("src") or "DISENO",
                                             f.get("layer") or ""))
 
@@ -346,7 +346,7 @@ def main(argv=None):
     except Exception:
         pass
     ap = argparse.ArgumentParser(
-        prog="design2fusion",
+        prog="nodesign",
         description="Convierte diseños de Figma, Penpot y FigCraft en capas, "
                     "un .comp de Fusion y un kit de macros .setting.")
     ap.add_argument("src", nargs="?",
@@ -386,7 +386,7 @@ def main(argv=None):
                     help="json de medidas si no está junto al PNG")
     ap.add_argument("--write-fonts", action="store_true",
                     help="guarda los factores medidos en "
-                         "~/.config/design2fusion/fonts.json")
+                         "~/.config/nodesign/fonts.json")
     ap.add_argument("--calibrate-pair", metavar="DISENO",
                     help="calibra una fuente con un diseño de FigCraft y un "
                          ".comp de Fusion donde el texto se ve igual")
@@ -412,7 +412,7 @@ def main(argv=None):
                     help="CharacterSpacing para --set-font (1.0 = sin tocar)")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
-    ap.add_argument("--version", action="version", version="design2fusion " + __version__)
+    ap.add_argument("--version", action="version", version="nodesign " + __version__)
     if argv is not None:
         a = ap.parse_args(argv)
     else:
@@ -439,7 +439,7 @@ def main(argv=None):
             print("comp    : %s" % cpath)
             print("medidas : %s" % mpath)
         print("\nAbrí el comp en Resolve, renderizá un frame PNG 1920x1080 y "
-              "corré:\n  design2fusion --measure-calibration <frame.png>")
+              "corré:\n  nodesign --measure-calibration <frame.png>")
         return 0
     if a.set_font:
         from .calib import save_manual

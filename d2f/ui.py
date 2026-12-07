@@ -45,7 +45,7 @@ def git_update():
 
 PAGE = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
-<title>design2fusion</title>
+<title>NodeSign</title>
 <style>
   :root { color-scheme: dark; }
   body { font: 15px/1.5 system-ui, sans-serif; background: #11151c; color: #e6e9ef;
@@ -157,7 +157,7 @@ PAGE = """<!doctype html>
   @keyframes spin { to { transform: rotate(360deg); } }
 </style></head><body>
 <header>
-  <h1>design2fusion</h1>
+  <h1>NodeSign</h1>
   <p class="tagline">Figma · Penpot · FigCraft → nodos de Fusion (DaVinci Resolve)</p>
   <div class="version-bar">
     <span class="ver">{{VER}}</span>
@@ -333,7 +333,7 @@ window.addEventListener('load', () => {
   }
 </style></head><body>
 <header>
-  <h1>design2fusion</h1>
+  <h1>NodeSign</h1>
   <p class="tagline">Figma · Penpot · FigCraft → nodos de Fusion (DaVinci Resolve)</p>
 </header>
 
@@ -635,7 +635,7 @@ def serve(port=8765):
     except Exception:
         pass
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print("design2fusion UI → http://127.0.0.1:%d  (Ctrl+C para salir)" % port)
+    print("NodeSign UI → http://127.0.0.1:%d  (Ctrl+C para salir)" % port)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

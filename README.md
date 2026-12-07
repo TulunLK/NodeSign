@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="d2f.png" width="140" alt="design2fusion">
+  <img src="docs/images/logo-banner.svg" width="620" alt="NodeSign">
 </p>
 
-<h1 align="center">design2fusion</h1>
+<h1 align="center">NodeSign</h1>
 
 <p align="center">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
@@ -16,7 +16,7 @@
   Un nodo por elemento, con su nombre, su tipografía y su color: el <code>.comp</code> se arma solo, vos lo animás.
 </p>
 
-> **Estado:** `v0.2.0` · probado con FigCraft 0.19 y DaVinci Resolve 21 · 141 tests.
+> **Estado:** `v0.2.0` · probado con FigCraft 0.19 y DaVinci Resolve 21 · 177 tests.
 
 ---
 
@@ -24,7 +24,7 @@
 
 | App de escritorio | Calibración manual |
 | --- | --- |
-| [![Ventana principal de design2fusion](docs/images/app-main.png)](docs/images/app-main.png) | [![Diálogo de Calibración manual](docs/images/app-calibration-modal.png)](docs/images/app-calibration-modal.png) |
+| [![Ventana principal de NodeSign](docs/images/app-main.png)](docs/images/app-main.png) | [![Diálogo de Calibración manual](docs/images/app-calibration-modal.png)](docs/images/app-calibration-modal.png) |
 
 <p align="center">
   <em>Izquierda: la ventana principal con el diagnóstico de fuentes por frame y
@@ -63,7 +63,7 @@ máscaras, animación) las decidís vos en Fusion.
 ## Uso rápido — app de escritorio GTK4
 
 ```bash
-design2fusion --desktop
+nodesign --desktop
 ```
 
 1. **Cargá el diseño** — arrastrá un `.figcraft`, `.penpot`, `.fig` o `.json` (o
@@ -90,9 +90,9 @@ botón **Actualizar**, que **sólo aparece cuando hay commits nuevos** en GitHub
 
 ```bash
 git clone https://github.com/TulunLK/design2fusion.git
-cd design2fusion
+cd design2fusion        # el repositorio conserva el nombre original
 python3 -m venv .venv && . .venv/bin/activate   # opcional
-pip install -e .                                 # deja el comando `design2fusion`
+pip install -e .                                 # deja los comandos `nodesign`, `design2fusion` y `d2f`
 ```
 
 Sin venv, en Ubuntu/Debian con PEP 668:
@@ -124,13 +124,16 @@ referencia), **Reactor** (macros de texto y efectos), **Kartaverse/Vonk Ultra**
 ## Línea de comandos en 30 segundos
 
 ```bash
-design2fusion slide.figcraft                    # todos los frames
-design2fusion slide.figcraft --frame "Hero"     # sólo ese frame
-design2fusion lowerthird.penpot --scale 2 -o ./salida
-design2fusion "https://www.figma.com/design/KEY/Nombre?node-id=3-1"
-design2fusion slide.figcraft --text-anim letter-slide --effect neo-glow
-design2fusion slide.figcraft --vonk             # textos desde un JSON editable
+nodesign slide.figcraft                    # todos los frames
+nodesign slide.figcraft --frame "Hero"     # sólo ese frame
+nodesign lowerthird.penpot --scale 2 -o ./salida
+nodesign "https://www.figma.com/design/KEY/Nombre?node-id=3-1"
+nodesign slide.figcraft --text-anim letter-slide --effect neo-glow
+nodesign slide.figcraft --vonk             # textos desde un JSON editable
 ```
+
+> `design2fusion` y `d2f` siguen funcionando como alias del mismo ejecutable, así
+> que los scripts viejos no se rompen.
 
 La tabla completa de flags está al final, en
 [Referencia CLI](#referencia-cli-completa).
@@ -196,9 +199,9 @@ No se redistribuyen macros: se leen del equipo y se inyectan como
 fuente, tamaño, posición, color) y la entrada de imagen cableada al nodo interno.
 
 ```bash
-design2fusion --check-macros                     # registro + descubiertas + repos
-design2fusion --list-macro-params neo-glow       # controles, defaults y rango
-design2fusion --doc-macro all --doc-out ./macros # fichas Markdown
+nodesign --check-macros                     # registro + descubiertas + repos
+nodesign --list-macro-params neo-glow       # controles, defaults y rango
+nodesign --doc-macro all --doc-out ./macros # fichas Markdown
 ```
 
 Cualquier macro instalada con entrada de imagen (`MainInput1`) se **descubre sola**
@@ -218,7 +221,7 @@ recargás el comp y los textos cambian sin reexportar. El JSON es **plano** porq
 ### Qué viene del diseño y qué agrega el generador
 
 Figma, Penpot y FigCraft aportan geometría y estilo; no transmiten animación.
-`--text-anim`, `--effect`, el vidrio y `--vonk` son cadenas que design2fusion
+`--text-anim`, `--effect`, el vidrio y `--vonk` son cadenas que NodeSign
 construye del lado Fusion. El resultado es un comp **estático y editable**: la
 animación y el ritmo se hacen en Resolve.
 
@@ -227,11 +230,15 @@ animación y el ritmo se hacen en Resolve.
 ## Calibración de fuentes
 
 La app y la CLI comparan cada par (familia, estilo) del diseño contra dos bases:
-la tuya (`~/.config/design2fusion/fonts.json`, esquema v2 por familia → estilo,
+la tuya (`~/.config/nodesign/fonts.json`, esquema v2 por familia → estilo,
 con `source` y datos de la medición) y la incluida en el paquete
 (`d2f/data/fonts_predefinidos.json`, sólo lo medido en Resolve: Inter Regular 1,17,
 Montserrat Black 1,16, Roboto Regular y Thin). Prioridad:
 **usuario → base medida → métricas OpenType automáticas → 1,21**.
+
+> Al abrir NodeSign por primera vez, si existe `~/.config/design2fusion/fonts.json`
+> (o el índice `system_fonts.json`) y todavía no hay copia en `~/.config/nodesign/`,
+> se migra automáticamente: no se pierde ninguna fuente calibrada.
 
 Una entrada `opentype-metrics` es una **estimación** (≈4–5 % arriba del valor real):
 sirve para no arrancar del genérico, no para reemplazar una medición. La CLI la
@@ -256,14 +263,14 @@ instalada si su archivo existe; si no, el banner ofrece «Instalar fuente…».
 
 ```bash
 # 1) ajuste a ojo (más factor = texto más chico)
-design2fusion --set-font "Open Sans:Bold" --size-scale 1.19 --font-tracking 0.99
+nodesign --set-font "Open Sans:Bold" --size-scale 1.19 --font-tracking 0.99
 
 # 2) comp de prueba con 5 tamaños, render en Resolve y medición automática
-design2fusion --calibrate-font "Open Sans:Light" -o ./calibracion
-design2fusion --measure-calibration ./calibracion/render.png --write-fonts
+nodesign --calibrate-font "Open Sans:Light" -o ./calibracion
+nodesign --measure-calibration ./calibracion/render.png --write-fonts
 
 # 3) par diseño ↔ Fusion (con PNGs corrige también el CharacterSpacing)
-design2fusion --calibrate-pair mi-diseno.figcraft \
+nodesign --calibrate-pair mi-diseno.figcraft \
     --fusion-comp mi_texto.comp \
     --figcraft-png referencia.png --fusion-png render.png
 ```
@@ -275,7 +282,7 @@ Criterios del ajuste manual: si en Fusion se ve **más chico**, bajá el factor
 ### Índice de fuentes del sistema
 
 Al arrancar (app, CLI o UI web) se escanea el sistema una vez por proceso y se
-guarda `~/.config/design2fusion/system_fonts.json` (familia → estilo → ruta, con
+guarda `~/.config/nodesign/system_fonts.json` (familia → estilo → ruta, con
 `scanned_at`). Resuelve las **subfamilias legacy**: `fc-match "Roboto:style=Thin"`
 devuelve `Roboto-Regular`, pero el índice sabe que existe `Roboto-Thin.ttf`. El
 escaneo prioriza familias puras sobre legacy para que `regular` no apunte a `Thin`,
@@ -297,7 +304,7 @@ puede leer aunque el origen fuera privado.
 | --- | --- |
 | `--frame NOMBRE\|ID` | procesa sólo ese frame (vacío = todos) |
 | `--page NOMBRE` | elige la página |
-| `-o, --out DIR` | carpeta base de salida (por defecto `~/Documentos/MotionGraphic/design2fusion/<frame>`) |
+| `-o, --out DIR` | carpeta base de salida (por defecto `~/Documentos/MotionGraphic/NodeSign/<frame>`) |
 | `--scale N` | escala de las capas PNG (1 por defecto; `2` para 2x) |
 | `--no-comp` | no genera el `.comp` |
 | `--no-kit` | no genera el kit de `.setting` |

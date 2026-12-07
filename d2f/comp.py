@@ -34,14 +34,14 @@ CENTER_POSITIONS = True
 # comp, medir en el visor el ancho del texto y el de la franja y multiplicar
 # este factor por la razón observada.
 DEFAULT_TEXT_SIZE_SCALE = 1.21
-TEXT_SIZE_CALIB = "~/.config/design2fusion/text-size.json"
+TEXT_SIZE_CALIB = "~/.config/nodesign/text-size.json"
 # Tracking (avance entre caracteres) medido en Resolve 21 con Montserrat Black:
 # a 40 px el motor de Fusion junta de más (hace falta 1.015) y a 105 px separa
 # de más (0.995). Las alturas ya son exactas, así que sólo se corrige el ancho.
 TEXT_TRACKING_POINTS = ((40.0, 1.015), (105.0, 0.995))
 # Factores por fuente que escribe `--measure-calibration --write-fonts`:
 # {"Montserrat": {"size_scale": 1.18, "tracking": [[40, 1.03], [105, 0.99]]}}
-FONTS_CALIB = "~/.config/design2fusion/fonts.json"
+FONTS_CALIB = "~/.config/nodesign/fonts.json"
 _TEXT_SCALE_CACHE = {}
 _FONTS_CACHE = {}
 
@@ -49,7 +49,7 @@ _FONTS_CACHE = {}
 def text_size_scale():
     """Factor de corrección del Size de TextPlus (calibración guardada).
 
-    Orden: variable de entorno D2F_TEXT_SIZE_SCALE → ~/.config/design2fusion/
+    Orden: variable de entorno D2F_TEXT_SIZE_SCALE → ~/.config/nodesign/
     text-size.json ({"scale": 1.21}) → DEFAULT_TEXT_SIZE_SCALE. Así se recalibra
     una vez por equipo/fuente sin tocar el código.
     """
