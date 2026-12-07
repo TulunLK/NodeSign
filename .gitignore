@@ -5,6 +5,9 @@ __pycache__/
 /out/
 /build/
 /dist/
-/design2fusion
+/NodeSign
 *.spec
 test_print.spec
+
+# artefactos de build
+*.egg-info/
