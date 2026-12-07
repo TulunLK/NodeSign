@@ -5,7 +5,7 @@ import subprocess
 import sys
 import urllib.request
 
-REPO = "TulunLK/design2fusion"
+REPO = "TulunLK/NodeSign"
 GIT_URL = "https://github.com/%s.git" % REPO
 API = "https://api.github.com/repos/%s/commits/main" % REPO
 

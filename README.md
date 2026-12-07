@@ -87,8 +87,8 @@ botón **Actualizar**, que **sólo aparece cuando hay commits nuevos** en GitHub
 ## Instalación
 
 ```bash
-git clone https://github.com/TulunLK/design2fusion.git
-cd design2fusion        # el repositorio conserva el nombre original
+git clone https://github.com/TulunLK/NodeSign.git
+cd NodeSign
 python3 -m venv .venv && . .venv/bin/activate   # opcional
 pip install -e .                                 # deja los comandos `nodesign`, `design2fusion` y `d2f`
 ```
