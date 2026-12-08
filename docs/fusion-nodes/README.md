@@ -9,9 +9,10 @@ Es la fuente que hay que consultar **antes** de tocar un nodo Lua en
 
 | Archivo | Contenido |
 | --- | --- |
+| [wiring-rules.md](wiring-rules.md) | Los 3 patrones universales de cableado: serie `Input`, `Merge` y `EffectMask` |
 | [shapes-and-masks.md](shapes-and-masks.md) | `Background`, `RectangleMask`, `EllipseMask`, `TriangleMask`, `PolylineMask`, bordes y `PaintMode` |
-| [text-plus.md](text-plus.md) | `TextPlus`: texto, fuente, tamaño, tracking, justificación y sombreado |
 | [compositing-and-effects.md](compositing-and-effects.md) | `Merge`, `Transform`, `Loader`, `DropShadow`, `Blur`, `Glow` y la cadena de Liquid Glass |
+| [nodes/](nodes/) | Una ficha por nodo: [text-plus.md](nodes/text-plus.md) y marcadores para los demás |
 
 ## Sistema de coordenadas
 
