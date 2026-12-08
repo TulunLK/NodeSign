@@ -12,7 +12,7 @@ Es la fuente que hay que consultar **antes** de tocar un nodo Lua en
 | [wiring-rules.md](wiring-rules.md) | Los 3 patrones universales de cableado: serie `Input`, `Merge` y `EffectMask` |
 | [shapes-and-masks.md](shapes-and-masks.md) | `Background`, `RectangleMask`, `EllipseMask`, `TriangleMask`, `PolylineMask`, bordes y `PaintMode` |
 | [compositing-and-effects.md](compositing-and-effects.md) | `Merge`, `Transform`, `Loader`, `DropShadow`, `Blur`, `Glow` y la cadena de Liquid Glass |
-| [nodes/](nodes/) | Una ficha por nodo: [text-plus.md](nodes/text-plus.md) con volcado completo de `Inputs` verificado en Resolve 21, y marcadores para los demás |
+| [nodes/](nodes/) | Una ficha por nodo, cada una con el volcado completo de `Inputs` de Resolve 21. Verificadas: [text-plus.md](nodes/text-plus.md), [background.md](nodes/background.md), [rectangle-mask.md](nodes/rectangle-mask.md), [ellipse-mask.md](nodes/ellipse-mask.md), [polyline-mask.md](nodes/polyline-mask.md), [multipoly.md](nodes/multipoly.md), [bspline-mask.md](nodes/bspline-mask.md). Marcadores: merge, transform, dropshadow, blur |
 
 ## Sistema de coordenadas
 
