@@ -28,13 +28,13 @@ _ROWS_TEXT = {10.0: SAMPLE, 35.0: SAMPLE, 85.0: SAMPLE,
 _ROWS_Y = {10.0: 0.055, 35.0: 0.13, 85.0: 0.27, 175.0: 0.53, 300.0: 0.86}
 
 
-def _band_half(px):
+def _band_half(px, frame_h=1080.0):
     """Media banda de medición: no debe tocar la fila vecina."""
     ys = sorted(_ROWS_Y.values())
     y = _ROWS_Y[px]
     i = ys.index(y)
     dist = min(abs(y - ys[j]) for j in (i - 1, i + 1) if 0 <= j < len(ys))
-    return int(min(px * 0.62, dist * 1080 * 0.45))
+    return int(min(px * 0.62, dist * float(frame_h) * 0.45))
 MAX_FONTS = 1
 FW, FH = 1920.0, 1080.0
 FONTS_JSON = "~/.config/nodesign/fonts.json"
@@ -118,7 +118,8 @@ def _stem(chunk, n=None):
     return base if not n else "%s_%d" % (base, n)
 
 
-def _rows(specs):
+def _rows(specs, frame_h=None):
+    fh = float(frame_h or FH)
     rows = []
     for fam, sty in specs:
         for px in SIZES:
@@ -128,27 +129,33 @@ def _rows(specs):
                                           str(cs).replace(".", "")),
                     "family": fam, "style": sty or "Regular", "px": px,
                     "cs": cs, "y": round(_ROWS_Y[px], 4),
-                    "text": _ROWS_TEXT[px], "half": _band_half(px),
-                    "size": round(px / FH, 6),   # crudo, sin factor 1,21
+                    "text": _ROWS_TEXT[px], "half": _band_half(px, fh),
+                    "size": round(px / fh, 6),   # crudo, sin factor 1,21
                 })
     return rows
 
 
-def write_calibration(specs, outdir):
-    """Escribe calibracion.comp (+ .json). Devuelve [(comp, meta)]."""
+def write_calibration(specs, outdir, frame_w=None, frame_h=None):
+    """Escribe calibracion.comp (+ .json). Devuelve [(comp, meta)].
+
+    `frame_w`/`frame_h` permiten generar el comp de prueba con el formato
+    real del diseño (vertical 1080x1920, cuadrado, 4K…); por defecto 16:9.
+    """
+    fw = float(frame_w or FW)
+    fh = float(frame_h or FH)
     os.makedirs(outdir, exist_ok=True)
     chunks = [specs[i:i + MAX_FONTS]
               for i in range(0, len(specs), MAX_FONTS)] or [[]]
     out = []
     for n, chunk in enumerate(chunks, 1):
-        rows = _rows(chunk)
+        rows = _rows(chunk, fh)
         tools = [tool_block("Fondo", "Background", {
             "TopLeftRed": 0.0, "TopLeftGreen": 0.0, "TopLeftBlue": 0.0,
             "TopLeftAlpha": 1.0}, pos=(-200, 0))]
         for r in rows:
             tools.append(tool_block(r["name"], "TextPlus", {
-                "Width": int(FW), "Height": int(FH),
-                "UseFrameFormatSettings": 1,
+                "Width": int(round(fw)), "Height": int(round(fh)),
+                "UseFrameFormatSettings": 0,
                 "StyledText": lua_q(r["text"]),
                 "Font": lua_q(r["family"]),
                 "Style": lua_q(r["style"]),
@@ -167,7 +174,7 @@ def write_calibration(specs, outdir):
         mpath = os.path.join(outdir, stem + ".json")
         with open(cpath, "w", encoding="utf-8") as f:
             f.write(comp)
-        meta = {"frame": [int(FW), int(FH)], "sample": SAMPLE,
+        meta = {"frame": [int(round(fw)), int(round(fh))], "sample": SAMPLE,
                 "sizes": list(SIZES), "spacings": list(SPACINGS),
                 "rows": rows, "fonts": {}}
         for fam, sty in chunk:
@@ -829,6 +836,7 @@ def design_rows(manifest, frame_height=None):
             "family": fam, "style": style, "px": px,
             "size": _text_size(px, fw, fh, fam, style),
             "tracking": text_tracking(px, fam, style),
+            "frame_width": fw, "frame_height": fh,
             "layer": lay.get("name"),
         })
     return out

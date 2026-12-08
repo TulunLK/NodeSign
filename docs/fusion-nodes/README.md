@@ -47,6 +47,29 @@ UseFrameFormatSettings = Input { Value = 0, },   -- 0 = respetar Width/Height
   mide sus dos diámetros contra el **ancho** (`height_px / frame_w`), mientras
   `RectangleMask` mide el alto contra el **alto** (`height_px / frame_h`).
 
+### Marcos verticales, cuadrados y a medida
+
+Fusion no tiene «orientación»: un comp es un `Width × Height` y las máscaras
+trabajan en coordenadas normalizadas. El problema aparece al importar un
+`.comp` suelto: si el nodo no declara formato, Fusion lo inicializa con el
+formato del proyecto o con 1:1, y un diseño `1080×1920` sale apaisado o
+deformado. Por eso cada frame emite su resolución real:
+
+1. Todo `Background` y `TextPlus` lleva `UseFrameFormatSettings = 0` con
+   `Width = frame_w` y `Height = frame_h` (por ejemplo `1080` y `1920`).
+2. Las máscaras conservan el contexto del frame: `Width = w/frame_w` y, salvo
+   `EllipseMask` (mide los dos diámetros contra el ancho), `Height = h/frame_h`.
+   Un cuadrado de 300×300 en `1080×1920` emite `0.277778 × 0.15625`; un círculo
+   de 300×300 emite `0.277778 × 0.277778`.
+3. `TextPlus.Size = px / (frame_h × factor)`: el mismo píxel da un Size más
+   chico en vertical porque el alto es mayor (100 px con Inter Regular ≈
+   `0.0445` en `1080×1920` contra ≈ `0.0791` en `1920×1080`).
+4. Un documento con frames de distinta orientación genera **un `.comp` por
+   frame** en `Diseño Convertido/<Frame>/`, cada uno con su propia resolución.
+5. El comp de calibración acepta `frame_w`/`frame_h` y «Calibración manual»
+   arranca con el formato del diseño: presets `1920×1080`, `1080×1920`,
+   `2160×3840`, `1080×1080` y ancho/alto a medida.
+
 ## Normalización
 
 | Magnitud | Fórmula |

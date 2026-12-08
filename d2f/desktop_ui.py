@@ -1213,8 +1213,15 @@ class MainWindow(Adw.ApplicationWindow):
         ori_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         ori_lab = Gtk.Label(label="Formato del proyecto")
         ori_lab.set_halign(Gtk.Align.START)
-        ori = Gtk.DropDown.new_from_strings(
-            ["1920 × 1080 (horizontal)", "1080 × 1920 (vertical)"])
+        # preset -> (ancho, alto); None = usa los valores de los spin
+        presets = [
+            ("1920 × 1080 (horizontal)", 1920, 1080),
+            ("1080 × 1920 (vertical HD)", 1080, 1920),
+            ("2160 × 3840 (vertical 4K)", 2160, 3840),
+            ("1080 × 1080 (cuadrado)", 1080, 1080),
+            ("Personalizado (ancho × alto de abajo)", None, None),
+        ]
+        ori = Gtk.DropDown.new_from_strings([p[0] for p in presets])
         ori_row.append(ori_lab)
         ori_row.append(ori)
         only_chk = Gtk.CheckButton(label="Mostrar solo sin calibrar")
@@ -1222,6 +1229,23 @@ class MainWindow(Adw.ApplicationWindow):
         only_chk.set_margin_start(16)
         ori_row.append(only_chk)
         box.append(ori_row)
+
+        # ancho/alto reales del comp de Fusion: cualquier relación de aspecto
+        res_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        res_row.append(Gtk.Label(label="Ancho"))
+        fw_sp = Gtk.SpinButton.new_with_range(16, 8192, 1)
+        fw_sp.set_digits(0)
+        fw_sp.set_value(1920)
+        fw_sp.set_tooltip_text("Ancho del frame en Fusion (px)")
+        res_row.append(fw_sp)
+        res_row.append(Gtk.Label(label="Alto"))
+        fh_sp = Gtk.SpinButton.new_with_range(16, 8192, 1)
+        fh_sp.set_digits(0)
+        fh_sp.set_value(1080)
+        fh_sp.set_tooltip_text("Alto del frame en Fusion (px): Size se "
+                               "mide contra este valor")
+        res_row.append(fh_sp)
+        box.append(res_row)
 
         # cabecera fija fuera del scroll; las columnas se alinean con
         # Gtk.SizeGroup contra los widgets de cada fila
@@ -1275,7 +1299,18 @@ class MainWindow(Adw.ApplicationWindow):
             cur_header[0] = lab
 
         def frame_h():
-            return 1080.0 if ori.get_selected() == 0 else 1920.0
+            return float(fh_sp.get_value())
+
+        def item_h(item):
+            """Alto real del frame de esa fila (diseños multi-formato)."""
+            return float(item.get("frame_height") or frame_h())
+
+        def on_preset(_d=None, _p=None):
+            i = ori.get_selected()
+            if 0 <= i < len(presets) and presets[i][1]:
+                fw_sp.set_value(presets[i][1])
+                fh_sp.set_value(presets[i][2])
+            refresh_factors()
 
         def badge_text(okc, installed):
             if okc:
@@ -1320,7 +1355,8 @@ class MainWindow(Adw.ApplicationWindow):
                 return
             try:
                 fac = save_row_values(fam, style, item["px"].get_value(),
-                                      size, item["tr"].get_value(), frame_h())
+                                      size, item["tr"].get_value(),
+                                      item_h(item))
             except Exception as e:  # noqa: BLE001
                 st.set_text("%s %s: %s" % (fam, style, e))
                 return
@@ -1340,7 +1376,7 @@ class MainWindow(Adw.ApplicationWindow):
             for item in rows:
                 px = item["px"].get_value()
                 size = item["size"].get_value()
-                fac = px / (frame_h() * size) if size > 0 else 0.0
+                fac = px / (item_h(item) * size) if size > 0 else 0.0
                 item["fac"].set_text("%.4f" % fac)
 
         def add_row(prefill=None):
@@ -1352,11 +1388,12 @@ class MainWindow(Adw.ApplicationWindow):
             pts = cur.get("tracking") or []
             size0 = prefill.get("size")
             tr0 = prefill.get("tracking")
+            row_fh = float(prefill.get("frame_height") or frame_h())
             if size0 is None:
                 size0 = cur.get("fusion_size")
             if size0 is None:
                 fac0 = float(cur.get("size_scale") or 1.16)
-                size0 = px0 / (frame_h() * fac0)
+                size0 = px0 / (row_fh * fac0)
             fam = Gtk.Entry()
             fam.set_placeholder_text("p. ej. Open Sans")
             fam.set_text(fam0)
@@ -1403,6 +1440,7 @@ class MainWindow(Adw.ApplicationWindow):
                     "px": spx, "size": ssz, "tr": tr, "fac": fac,
                     "badge": badge, "act": act, "installed": installed,
                     "dirty": False, "okc": okc, "header": cur_header[0],
+                    "frame_height": row_fh,
                     "widgets": (fam, sty, spx, ssz, tr, fac, badge, act,
                                 delb)}
             paint(item)
@@ -1442,8 +1480,16 @@ class MainWindow(Adw.ApplicationWindow):
                 continue
             fw = float((man.get("frame") or {}).get("width") or 0)
             fh = float((man.get("frame") or {}).get("height") or 0)
-            if not groups:
-                ori.set_selected(1 if fh > fw else 0)
+            if not groups and fw and fh:
+                # el diálogo arranca con el formato real del primer frame
+                fw_sp.set_value(int(round(fw)))
+                fh_sp.set_value(int(round(fh)))
+                for i, pre_i in enumerate(presets):
+                    if pre_i[1] == int(round(fw)) and pre_i[2] == int(round(fh)):
+                        ori.set_selected(i)
+                        break
+                else:
+                    ori.set_selected(len(presets) - 1)
             rows_f = design_rows(man, frame_height=fh or None)
             pre.extend(rows_f)
             groups.append(((man.get("frame") or {}).get("name"), rows_f))
@@ -1490,7 +1536,9 @@ class MainWindow(Adw.ApplicationWindow):
         only_chk.set_active(any(not i["okc"] for i in rows))
         only_chk.connect("toggled", apply_filter)
         apply_filter()
-        ori.connect("notify::selected", lambda _d, _p: refresh_factors())
+        ori.connect("notify::selected", on_preset)
+        fw_sp.connect("value-changed", lambda _s: refresh_factors())
+        fh_sp.connect("value-changed", lambda _s: refresh_factors())
 
         add_btn = Gtk.Button(label="+ Agregar otra fuente")
         add_btn.set_halign(Gtk.Align.START)

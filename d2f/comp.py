@@ -232,9 +232,11 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
             txt=lua_q(t.get("content", "")))
     return (
         "\t\t{name} = TextPlus {{\n\t\t\tCtrlWZoom = false,\n\t\t\tInputs = {{\n"
-        "\t\t\t\tWidth = Input {{ Value = {fw}, }},\n"
-        "\t\t\t\tHeight = Input {{ Value = {fh}, }},\n"
-        "\t\t\t\tUseFrameFormatSettings = Input {{ Value = 1, }},\n"
+        "\t\t\t\tWidth = Input {{ Value = {fw_i}, }},\n"
+        "\t\t\t\tHeight = Input {{ Value = {fh_i}, }},\n"
+        # 0 = respetar Width/Height. Con 1 Fusion usa el formato del
+        # proyecto y un diseño vertical (1080x1920) saldría apaisado.
+        "\t\t\t\tUseFrameFormatSettings = Input {{ Value = 0, }},\n"
         "\t\t\t\t{styled}\n"
         "\t\t\t\tFont = Input {{ Value = {font} }},\n"
         "\t\t\t\tStyle = Input {{ Value = {style} }},\n"
@@ -251,7 +253,8 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
         "\t\t\t}},\n"
         "\t\t\tViewInfo = OperatorInfo {{ Pos = {{ {px}, {py} }} }},\n"
         "\t\t}},"
-    ).format(name=name, fw=fw, fh=fh, styled=styled,
+    ).format(name=name, fw_i=int(round(fw)), fh_i=int(round(fh)),
+             styled=styled,
              font=lua_q(fam),
              style=lua_q(fstyle),
              size=size, track=text_tracking(t.get("font_size_px"),
@@ -447,7 +450,7 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
         pos=(pos[0] - 340, pos[1] - 90)))
     parts.append(tool_block(r1, "Background", {
         "Width": int(round(fw)), "Height": int(round(fh)),
-        "UseFrameFormatSettings": 1,
+        "UseFrameFormatSettings": 0,
         "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
         "TopLeftAlpha": 0.5,
     }, conns={"EffectMask": (r1b, "Mask")}, pos=(pos[0] - 260, pos[1] - 90)))
@@ -460,7 +463,7 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
         pos=(pos[0] - 180, pos[1] - 170)))
     parts.append(tool_block(r2, "Background", {
         "Width": int(round(fw)), "Height": int(round(fh)),
-        "UseFrameFormatSettings": 1,
+        "UseFrameFormatSettings": 0,
         "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
         "TopLeftAlpha": tint,
     }, conns={"EffectMask": (r2b, "Mask")}, pos=(pos[0] - 100, pos[1] - 170)))
@@ -932,7 +935,7 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
 
     tool = _upsert_input(tool, "Width", "Value = %d" % int(round(fw)))
     tool = _upsert_input(tool, "Height", "Value = %d" % int(round(fh)))
-    tool = _upsert_input(tool, "UseFrameFormatSettings", "Value = 1")
+    tool = _upsert_input(tool, "UseFrameFormatSettings", "Value = 0")
     tool = _drop_input(tool, "GlobalOut")
     tool = _upsert_input(tool, "Font",
                          "Value = " + lua_q(t.get("font_family") or "Open Sans"))
