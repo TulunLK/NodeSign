@@ -2,86 +2,50 @@
 
 **Clase Lua:** `Blur` · **Nombre de ejemplo:** `Blur1`
 
-Desenfoque gaussiano (o box) sobre la imagen. Serial por `Input`;
-`XBlurSize`/`YBlurSize` en píxeles, con `LockXY` para atarlos. En el vidrio de
-NodeSign se usa con `XBlurSize = 0`: el vidrio es refracción, no desenfoque.
+Nodo de efecto **serial**: recibe la imagen por `Input`, la procesa y entrega el
+resultado por `Output`.
 
-- Clase Lua: `Blur`
-- Canales: `Output` (imagen)
-- Entrada de imagen: `Input` · Máscara: `EffectMask`
-- **Ficha verificada** con el volcado completo de `Inputs` de Resolve 21
-  (2026-12-08)
+* `XBlurSize`/`YBlurSize` están en **píxeles** con `LockXY = 1` por defecto.
+* No tiene `Width`/`Height`/`UseFrameFormatSettings`: hereda el formato del comp.
+* `Filter = Fast Gaussian`, `Passes = 4`, `ClippingMode = Frame` (no `None`).
+* `Red`/`Green`/`Blue`/`Alpha` son multiplicadores por canal del desenfoque.
+
+**Ficha verificada** con el volcado completo de `Inputs` de Resolve 21
+(2026-12-08).
 
 ## Lo que hay que saber antes de escribir el nodo
 
-1. Es un nodo **serial**: la imagen entra por `Input`, no por `Background`.
-   La conexión se escribe `["Input"] = Input { SourceOp = "Nodo", Source = "Output", }`.
-2. `XBlurSize` y `YBlurSize` van en **píxeles**, no normalizados. `LockXY = 1`
-   (default) hace que Fusion mantenga la proporción; para desenfoque anisotrópico
-   ponelo en `0` y ajustá cada eje.
-3. `Filter` es un `FuID` con `Fast Gaussian` por defecto; `Passes = 4` controla
-   la calidad del desenfoque gaussiano (más pasadas, más suave y más lento).
-4. `ClippingMode = Frame` en este nodo (el resto de los filtros de la familia
-   trae `None`): el blur respeta el borde del frame.
-5. `Red`/`Green`/`Blue`/`Alpha` (0..1) son multiplicadores por canal del efecto,
-   no colores. Con `1` el blur aplica a todo.
-6. No hay `UseFrameFormatSettings`/`Width`/`Height`: el tamaño de salida sigue al
-   `Input`.
+1. `XBlurSize` y `YBlurSize` en píxeles; con `LockXY = 1` mover uno arrastra el otro.
+2. `Passes` sube la calidad (más lento); 4 es el valor verificado.
+3. Es un nodo serial: `Input` es una imagen, no hay `Background`/`Foreground`.
+4. `EffectMask` (`Mask`) enmascara el efecto; `MaskChannel = 3`, `MaskLow`/`MaskHigh`/`MaskClipBlack`/`MaskClipWhite` y `FitMask = Crop` son el contexto habitual.
+5. `UseGPU = 1` por defecto.
 
 ## Ejemplo mínimo
 
 ```lua
-FondoBlur = Blur {
+Blur1 = Blur {
     Inputs = {
-        ["Input"] = Input { SourceOp = "Fondo", Source = "Output", },
-        XBlurSize = 24,
-        YBlurSize = 24,
-        LockXY = 1,
-        Filter = Input { Value = FuID { "Fast Gaussian" }, },
-        Passes = 4,
-        Red = 1,
-        Green = 1,
-        Blue = 1,
-        Alpha = 1,
-    },
-}
-```
-
-Sin `LockXY`, la forma corta usa claves entre corchetes:
-
-```lua
-FondoBlur = Blur {
-    Inputs = {
-        ["Input"] = Input { SourceOp = "Fondo", Source = "Output", },
-        XBlurSize = 40,
-        YBlurSize = 0,
+        Input = Input { SourceOp = "NodoPrevio", Source = "Output", },
+        -- parámetros del efecto
     },
 }
 ```
 
 ## Uso en NodeSign
 
-`d2f/comp.py::glass_block()` emite un `Blur` dentro de la cadena de vidrio
-(backdrop → `Glow` → `Blur` → `Displace`) con `XBlurSize` en píxeles y **0 por
-defecto**, porque el vidrio es refracción: el desenfoque solo aparece si el
-diseño trae un `glass.blur` explícito (se pasa como `radius_px` y se emite con
-`round(radius_px, 2)`). También se usa en `SoftGlow`/efectos de Reactor vía
-macros, donde el `Blur` viene dentro del grupo del macro.
+* `d2f/comp.py::glass_block` lo emite en la cadena backdrop → `Glow` → `Blur` → `Displace`, con `XBlurSize = round(radius_px, 2)` y **0 por defecto**: el vidrio es refracción, no desenfoque.
 
 ## Errores comunes
 
-1. Conectar a `Background`: `Blur` no tiene esa entrada.
-2. Pasar el radio normalizado (0..0.1): el blur queda imperceptible; acá se mide
-   en píxeles.
-3. Usar `Blur` para "vidrio esmerilado": el vidrio de NodeSign se hace con
-   `Displace` + máscara; un `XBlurSize` alto lo deja solo borroso.
-4. Poner `Passes = 1` con radios grandes: aparecen bandas.
+* Poner el tamaño en fracción del frame: son píxeles.
+* Usar `Blur` para el vidrio: se ve «solo borroso»; el vidrio usa `Displace` con la lente.
+* Olvidar `LockXY`: el desenfoque sale anisótropo sin querer.
 
 ## Referencias
 
-- [wiring-rules.md](../wiring-rules.md) — patrón serial `Input`.
-- [compositing-and-effects.md](../compositing-and-effects.md) — cadena de vidrio.
-- [merge.md](merge.md), [transform.md](transform.md).
+* `docs/fusion-nodes/wiring-rules.md` (conexión serial `Input`)
+* `docs/fusion-nodes/nodes/blur.md`, `glow.md`, `soft-glow.md`
 
 ## Tabla completa de parámetros (`Inputs`)
 
@@ -128,7 +92,7 @@ macros, donde el `Blur` viene dentro del grupo del macro.
 | `ProcessBlue` | Process Blue | `Number` | `nil` | `1` | No |
 | `ProcessGreen` | Process Green | `Number` | `nil` | `1` | No |
 | `ProcessLayers` | Process Layers | `FuID` | `nil` | `:Default` | No |
-| `ProcessLayersCustom` |  | `ScriptVal` | `nil` | `table` | No |
+| `ProcessLayersCustom` |  | `ScriptVal` | `nil` | `table77bc882f9fa8` | No |
 | `ProcessRed` | Process Red | `Number` | `nil` | `1` | No |
 | `ProcessWhenBlendIs00` | Process when Blend is 0.0 | `Number` | `nil` | `0` | No |
 | `Red` | Red | `Number` | `nil` | `1` | No |
@@ -140,3 +104,5 @@ macros, donde el `Blur` viene dentro del grupo del macro.
 | `UseObject` | Use Object | `Number` | `nil` | `0` | No |
 | `XBlurSize` | Blur Size | `Number` | `nil` | `1` | No |
 | `YBlurSize` | Y Blur Size | `Number` | `nil` | `1` | No |
+
+---
