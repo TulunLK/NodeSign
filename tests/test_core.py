@@ -1655,10 +1655,18 @@ class KitFramesTest(unittest.TestCase):
         from d2f import calib as CAL
         tmp = tempfile.mkdtemp(prefix="d2f-kitfr-")
         self.addCleanup(shutil.rmtree, tmp, True)
+        # con textos sin calibrar: sólo esos frames entran al kit
+        def texto():
+            return [{"name": "T", "visible": True,
+                     "width": 100, "height": 40,
+                     "center_x": 960, "center_y": 540,
+                     "text": {"font_family": "KitTestFont",
+                     "font_style": "Regular",
+                     "font_size_px": 40, "content": "X"}}]
         designs = [
-            {"frame": {"name": "Frame A"},
+            {"frame": {"name": "Frame A"}, "layers": texto(),
              "source": {"frame_id": "11", "frame_name": "Frame A"}},
-            {"frame": {"name": "Frame B - Condensed"},
+            {"frame": {"name": "Frame B - Condensed"}, "layers": texto(),
              "source": {"frame_id": "22",
                         "frame_name": "Frame B - Condensed"}},
         ]
@@ -1702,12 +1710,22 @@ class KitFramesTest(unittest.TestCase):
         designs = [
             {"frame": {"name": "Frame A", "width": 1920.0, "height": 1080.0},
              "source": {"frame_id": "11", "frame_name": "Frame A"},
-             "layers": []},
+             "layers": [{"name": "T", "visible": True,
+                         "width": 100, "height": 40,
+                         "center_x": 960, "center_y": 540,
+                         "text": {"font_family": "KitTestFont",
+                         "font_style": "Regular",
+                         "font_size_px": 40, "content": "X"}}]},
             {"frame": {"name": "Frame B - Condensed", "width": 1920.0,
                        "height": 1080.0},
              "source": {"frame_id": "22",
                         "frame_name": "Frame B - Condensed"},
-             "layers": []},
+             "layers": [{"name": "T", "visible": True,
+                         "width": 100, "height": 40,
+                         "center_x": 960, "center_y": 540,
+                         "text": {"font_family": "KitTestFont",
+                         "font_style": "Regular",
+                         "font_size_px": 40, "content": "X"}}]},
         ]
 
         def fake_run(*args):

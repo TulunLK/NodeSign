@@ -739,6 +739,27 @@ def filter_calibration_groups(groups, only_missing=True):
     return out
 
 
+def frame_needs_calibration(manifest):
+    """True si el frame tiene alguna fuente sin calibrar en su orientación."""
+    return any(not s["calibrated"] for s in font_status(manifest or {}))
+
+
+def frame_needs_action(group):
+    """True si el frame del banner tiene algo que resolver.
+
+    Cuenta tanto las fuentes sin calibrar como las calibradas cuya .ttf no
+    está instalada (Fusion no podría mostrarlas).
+    """
+    items = (group.get("missing") or []) + (group.get("calibrated") or [])
+    return any((not s.get("calibrated"))
+               or not s.get("installed", True) for s in items)
+
+
+def action_groups(groups):
+    """Grupos del banner que requieren acción (el resto se omite)."""
+    return [g for g in groups or [] if frame_needs_action(g)]
+
+
 def banner_state(status):
     """Resumen para el banner: visible si hay alguna fuente sin calibrar.
 
@@ -973,6 +994,9 @@ def export_kit_frames(src, designs, folder, tmpdir, run=None,
     if write is None:
         write = write_overlay_kit
     comps = []
+    # sólo los frames con fuentes sin calibrar: los que no tienen textos o
+    # ya están completos no generan carpeta (antes salían vacíos)
+    designs = [m for m in (designs or []) if frame_needs_calibration(m)]
     for idx, man in enumerate(designs):
         fid = str(((man.get("source") or {}).get("frame_id")) or "")
         sub = os.path.join(tmpdir, "f%02d" % idx)

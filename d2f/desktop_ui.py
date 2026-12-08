@@ -22,7 +22,7 @@ from pathlib import Path
 # Imports compatibles con pyinstaller
 try:
     from . import __version__
-    from .calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, banner_text,
+    from .calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
                         source_label, auto_fonts,
                         calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                         design_rows, row_action_label, row_targets, save_fonts,
@@ -39,7 +39,7 @@ try:
 except ImportError:
     import d2f
     __version__ = d2f.__version__
-    from d2f.calib import (VERIFIED_SOURCES, analyze_designs, banner_groups, banner_state, banner_text,
+    from d2f.calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
                            source_label, auto_fonts,
                            calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                            design_rows, row_action_label, row_targets, save_fonts,
@@ -719,11 +719,15 @@ class MainWindow(Adw.ApplicationWindow):
             return
         def name(s, short=False):
             return source_label(s, short=short)
-        falta_instalar = bool(bs["missing_system"])
+        # una fuente calibrada cuyo .ttf no está instalada también pide acción
+        falta_instalar = any(not s.get("installed", True) for s in st)
         missing = [name(s) for s in self._font_missing]
         esc = GLib.markup_escape_text
-        msg = banner_text(banner_groups(mans), escape=esc)
-        if not missing:
+        # los frames sin textos o con todo calibrado no ensucian el aviso
+        shown = action_groups(banner_groups(mans))
+        msg = (banner_text(shown, escape=esc) if shown else
+               "✓ Todas las fuentes del proyecto están calibradas.")
+        if not shown:
             self.font_banner.add_css_class("font-ok")
             self.font_banner_btn.set_visible(False)
             self.kit_btn.set_visible(False)
@@ -732,7 +736,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.font_banner_btn.set_label("Calibrar ahora…")
             self.font_banner_btn.set_visible(True)
             self.kit_btn.set_visible(True)
-        self.install_btn.set_visible(bool(missing) and falta_instalar)
+        self.install_btn.set_visible(bool(shown) and falta_instalar)
         self.font_banner_label.set_markup(msg)
         self.font_banner.set_visible(True)
 
@@ -840,12 +844,19 @@ class MainWindow(Adw.ApplicationWindow):
             self.design_hint.set_text("No se pudo exportar el kit: %s" % err)
             self.design_hint.set_visible(True)
             return
-        lines = list(comps)
+        if not comps:
+            self.design_hint.set_text(
+                "No hay frames con fuentes sin calibrar: no se exportó "
+                "ninguna carpeta. Revisá el banner o convertí el diseño.")
+            self.design_hint.set_visible(True)
+            return
+        frames = [os.path.basename(os.path.dirname(p)) for p in comps]
+        lines = ["%s  (%s)" % (f, p) for f, p in zip(frames, comps)]
         if notes:
             lines += [""] + list(notes)
         self.design_hint.set_text(
-            "Kit listo (%d frame(s)):\n%s"
-            % (len(comps), "\n".join(lines)))
+            "Kit listo: %d frame(s) — %s\n%s"
+            % (len(comps), ", ".join(frames), "\n".join(lines)))
         self.design_hint.set_visible(True)
         if folder and os.path.isdir(folder):
             subprocess.Popen(["xdg-open", folder])

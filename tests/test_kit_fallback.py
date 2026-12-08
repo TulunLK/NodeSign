@@ -102,7 +102,7 @@ class KitFallbackTest(unittest.TestCase):
         # sin `only`, los dos estilos sin calibrar salen canónicos
         self.assertEqual(text2.count("= TextPlus"), 2)
 
-    def test_aviso_por_frame_sin_fuentes_pendientes(self):
+    def test_frame_ya_calibrado_no_se_exporta(self):
         pairs = [("Roboto Condensed", "Thin")]
         self._calibrate_all(pairs)
         designs = [_manifest("TodoCal", pairs),
@@ -118,12 +118,9 @@ class KitFallbackTest(unittest.TestCase):
         notes = []
         comps = calib.export_kit_frames("/d/f.figcraft", designs, tmp, tmp,
                                        run=fake_run, notes=notes)
-        self.assertEqual(len(comps), 2)
-        self.assertEqual(len(notes), 1)
-        self.assertEqual(
-            notes[0],
-            "Todas las fuentes de TodoCal ya estaban calibradas; se "
-            "incluyeron todas para verificación/recalibración")
+        # sólo el frame con pendientes genera carpeta; el calibrado se omite
+        self.assertEqual(len(comps), 1)
+        self.assertEqual(notes, [])
 
     def test_frame_sin_textos_no_avisa(self):
         m = _manifest("SinTexto", [])
