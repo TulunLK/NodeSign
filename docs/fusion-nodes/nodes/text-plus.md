@@ -6,8 +6,22 @@ enmascarar con `EffectMask`.
 
 - Clase Lua: `TextPlus`
 - Canales: `Output` (imagen), `Mask` (solo si se usa como máscara)
-- Ficha verificada contra comps reales de Resolve 21 (`~/Reactor/Deploy/Comps`)
-  y el capítulo «Text+» del manual de Resolve.
+- **Ficha verificada** con el volcado completo de `Inputs` de Resolve 21
+  (2026-12-08), más el capítulo «Text+» del manual de Resolve y comps reales de
+  `~/Reactor/Deploy/Comps` para los valores que NodeSign emite.
+
+## Lo que hay que saber antes de escribir el nodo
+
+1. `ShadingElements` **no es una tabla de sub-nodos**. Es un `Number` que indica
+   cuántos elementos de sombreado se muestran en el inspector; los ocho
+   elementos son entradas planas con el índice pegado al nombre
+   (`Enabled1…Enabled8`, `Thickness1`, `ColorImage1`…). El esqueleto con
+   `[1] = TextOutline { ... }` que circularía por ahí **no es sintaxis válida**.
+2. El texto va en `StyledText`. No existe ningún input llamado `Text` ni
+   `TextText` con ese significado (`TextText = 1` es el selector de pestaña).
+3. `Size` es una fracción del **alto** del canvas: `0.08` ≈ 86 px en 1080p.
+4. `Type` es un entero, no un `FuID`: `ElementShape1 = 0` es relleno de texto,
+   no `"Outline"`.
 
 ## Ejemplo mínimo verificado
 
@@ -39,139 +53,211 @@ Titulo = TextPlus {
 
 ## Entradas principales
 
-| Campo | Tipo / valores | Notas |
+| Campo | Tipo / default | Notas |
 | --- | --- | --- |
-| `StyledText` | string o conexión | Es el texto. **No existe** un input llamado `Text`. Admite `SourceOp`/`Source = "Value"` (Vonk). |
-| `Font` | string | Familia instalada, sin el estilo duplicado (`"Roboto Condensed"`, no `"Roboto Condensed Condensed Thin"`). |
-| `Style` | string | Cara exacta instalada: `Regular`, `Bold`, `Thin`, `Black`, `Italic`… |
-| `Size` | float | Fracción del **alto** del canvas. `0.1` ≈ 108 px en 1080p. |
-| `CharacterSpacing` | float | Tracking. Valores útiles 0.96–0.99; `1.0` = sin ajuste. |
-| `LineSpacing` | float | Múltiplo del interlineado natural (`0.9` compacta). |
-| `VerticalJustificationNew` | 3 / 8 / 9 | 3 = centrado en la línea base, 8 = superior, 9 = inferior. |
-| `HorizontalJustificationNew` | 0 / 1 / 2 | 0 = izquierda, 1 = centro, 2 = derecha. |
-| `VerticalTopCenterBottom` | −1 / 0 / 1 | Alineación vertical de `Point` text. |
-| `HorizontalLeftCenterRight` | −1 / 0 / 1 | Alineación horizontal de `Point` text. |
-| `Center` | `{x, y}` normalizado | Origen abajo-izquierda: `{x_px/frame_w, 1 − y_px/frame_h}`. |
-| `Width`, `Height` | int px | Canvas donde se compone el texto. Con `UseFrameFormatSettings = 0` manda este tamaño. |
-| `UseFrameFormatSettings` | 0 / 1 | `0` = usar `Width`/`Height`; `1` = heredar formato del comp (los comps de Reactor usan `1` con 1920×1080). |
-| `Red1`, `Green1`, `Blue1`, `Alpha1` | 0–1 | Color del relleno principal. |
-| `Softness1` | float | Suavizado del relleno. |
-| `LayoutRotation`, `TransformRotation` | int | Orden de aplicación de rotaciones (Layout y Transform). |
-| `Background Color` | color | Fondo del bloque de texto; normalmente transparente. |
-| `ManualFontKerningPlacement` | tabla | Ajustes manuales de kerning por carácter; vacío por defecto. |
+| `StyledText` | Text, `""` | Es el texto. Admite `SourceOp`/`Source = "Value"` (Vonk). |
+| `Font` | Text, `"Open Sans"` | Familia instalada, sin el ancho duplicado. |
+| `Style` | Text, `"Bold"` | Cara exacta instalada: `Regular`, `Bold`, `Thin`, `Black`… |
+| `Size` | Number, `0.08` | Fracción del **alto** del canvas. |
+| `CharacterSpacing` | Number, `1` | Tracking. Valores útiles 0.96–0.99. |
+| `WordSpacing` | Number, `1` | Separación entre palabras. |
+| `LineSpacing` | Number, `1` | Múltiplo del interlineado natural (`0.9` compacta). |
+| `VerticalJustificationNew` | Number, `3` | 3 = centrado en la línea base, 8 = superior, 9 = inferior. |
+| `HorizontalJustificationNew` | Number, `3` | 0 = izquierda, 1 = centro, 2 = derecha; `3` es el valor que emite NodeSign para texto centrado. |
+| `VerticalTopCenterBottom` | Number, `0` | −1 / 0 / 1 para texto `Point`. |
+| `HorizontalLeftCenterRight` | Number, `0` | −1 / 0 / 1 para texto `Point`. |
+| `Center` | Point, `{0.5, 0.5}` | Normalizado con origen abajo-izquierda. |
+| `CenterZ` | Number, `0` | Profundidad del elemento de layout. |
+| `Width`, `Height` | Number, `1920` / `1080` | Canvas de composición. |
+| `UseFrameFormatSettings` | Number, `1` | `0` = usar `Width`/`Height`; `1` = heredar formato del comp. |
+| `Red1`…`Alpha1` | Number, `1` | Color del relleno principal (floats 0–1). |
+| `Red`…`Alpha` | Number, `0` | Canales base del nodo; no son el color del texto. |
 
 `Size` **no** se mide contra el ancho: dividir por el ancho hace que el texto
 salga al `frame_w/frame_h` de su tamaño real en 16:9.
 
-## Pestaña Layout
+## Pestaña Text (volcado verificado)
 
-| Control | Función |
-| --- | --- |
-| `Type` | `Point` (texto alrededor de un centro), `Frame` (caja con alineación), `Circle` (texto en el borde de un círculo/óvalo), `Path` (texto sobre un trazado). |
-| `Center X/Y/Z` | Posición del elemento de layout. |
-| `Size` | Escala del layout completo (independiente de `Size` del texto). |
-| `Perspective` | Activa/desactiva perspectiva en las rotaciones 3D. |
-| `Rotation` | Orden de rotaciones (X/Y/Z) + diales `Angle X/Y/Z`. |
-| `Width` / `Height` | Tamaño del marco (Width en Circle y Frame; Height solo en Frame). |
-| `Fit Characters` | Solo `Circle`: reparte los caracteres en la circunferencia. |
-| `Position on Path` | Solo `Path`: mueve el texto a lo largo del trazado (0..1). |
-| `Background Color` | Relleno detrás del texto. |
+| Campo | Tipo, default | Función |
+| --- | --- | --- |
+| `Font`, `Style`, `StyledText` | Text | Familia, cara y contenido. |
+| `Size` | `0.08` | Tamaño. |
+| `CharacterSpacing`, `WordSpacing`, `LineSpacing` | `1` | Tracking, espacio entre palabras, interlineado. |
+| `CharacterSpacingClone`, `LineSpacingClone` | `1` | Valores de respaldo que usa Fusion al mezclar formatos. |
+| `Red1`, `Green1`, `Blue1`, `Alpha1` (+ `…Clone`) | `1` | Color del relleno. |
+| `VerticalJustificationNew` / `VerticalJustification` | `3` / `3` | Justificación vertical (New es la que usa la UI actual). |
+| `VerticalJustificationTop/Center/Bottom` | `0` | Variantes heredadas del mismo ajuste. |
+| `VerticalTopCenterBottom`, `VerticallyJustified` | `0` | Selectores de alineación de texto `Point` y justificado. |
+| `HorizontalJustificationNew` | `3` | Justificación horizontal. |
+| `HorizontalJustificationLeft/Center/Right` | `0` | Variantes heredadas. |
+| `HorizontalLeftCenterRight`, `HorizontallyJustified` | `0` | Selectores de alineación. |
+| `Direction`, `LineDirection`, `ReadingDirection` | `0` | Orientación por defecto, de línea y de lectura. |
+| `Underline`, `UnderlinePosition` | `0` | Subrayado y su posición. |
+| `Strikeout` | `0` | Tachado. |
+| `UseLigatures` | `1` | Ligaduras activas. |
+| `SplitLigatures` | `0` | Rompe ligaduras al estilizar. |
+| `StylisticSet` | `0` | Set estilístico de la fuente. |
+| `ForceMonospaced` | `0` | Fuerza ancho fijo. |
+| `UseFontKerning` | `1` | Kerning de la fuente. |
+| `AdvancedFontControls` | `0` | Muestra los controles avanzados de tipografía. |
+| `FontFeatures` | Text, `""` | Cadena de features OpenType. |
+| `ManualFontKerning`, `ManualFontPlacement` | StyledText, `""` | Ajustes manuales por carácter (vacío = automático). |
+| `ClearAllKerning`, `ClearAllPlacement`, `ClearSelectedKerning`, `ClearSelectedPlacement` | `0` | Botones de borrado de ajustes manuales. |
+| `KerningSeparator` | `0` | Separador de la sección. |
+| `Tab` | `0` | Activa tabulaciones. |
+| `Tab1Position`…`Tab8Position` | `0.125`…`1` | Posiciones de tab (una cada 1/8). |
+| `Tab1Alignment`…`Tab8Alignment` | `0` | Alineación de cada tab. |
+| `TabSpacing` | `0` | Espaciado entre tabs. |
 
-Con `Type = Path` se habilita «Right-Click Here for Shape Animation» para
-conectar o animar el trazado.
+## Pestaña Layout (volcado verificado)
 
-## Pestaña Transform
+| Campo | Tipo, default | Función |
+| --- | --- | --- |
+| `Layout` | `1` | Activa el layout. |
+| `LayoutType` | `0` | Tipo de layout; `0` es `Point`, la UI ofrece además `Frame`, `Circle` y `Path`. |
+| `LayoutWidth`, `LayoutHeight` | `0.5` | Marco del layout. |
+| `LayoutSize` | `1` | Escala del layout completo. |
+| `LayoutRotation` | `1` | Orden de rotaciones del layout. |
+| `Perspective` | `1` | Perspectiva en rotaciones 3D. |
+| `Center` (+ `CenterZ`) | Point, `{0.5, 0.5}` | Posición del layout. |
+| `CenterBias` | `0` | Desplaza el centro de rotación. |
+| `CenterOnBaseOfFirstLine` | `0` | Centra sobre la base de la primera línea. |
+| `Wrap` | `1` | Ajuste automático de línea. |
+| `PositionOnPath` | `0.5` | Solo `Path`: recorrido del texto sobre el trazado. |
+| `FitCharacters` | `1` | Solo `Circle`: reparte caracteres en la circunferencia. |
+| `Scroll` | `0` | Desplazamiento tipo cartel. |
+| `ScrollPosition` | `0.5` | Posición del scroll. |
+| `LayerSpacer`, `LayersNest` | `0`, `1` | Separador y agrupación del panel. |
 
-| Control | Función |
-| --- | --- |
-| `Transform` | Qué se transforma: `Characters`, `Words`, `Lines` (combinables). |
-| `Spacing` | Separación entre líneas/palabras/caracteres; < 1 los solapa. |
-| `Pivot X/Y/Z` | Offset del eje de transformación (por defecto el centro calculado). |
-| `Rotation` | Orden de aplicación de `X`, `Y`, `Z`. |
-| `X`, `Y`, `Z` | Ángulos 3D. |
-| `Shear X`, `Shear Y` | Inclinación. |
-| `Size X`, `Size Y` | Escala por eje. |
+## Pestaña Transform (volcado verificado)
 
-## ShadingElements (8 canales)
+Tres juegos paralelos de parámetros: `Character*`, `Word*` y `Line*`. Cada juego
+tiene el mismo esquema; abajo el de caracteres, con `Words`/`Lines` idéntico.
 
-`Text+` tiene **ocho elementos de sombreado independientes**. El elemento 1 viene
-habilitado como relleno del texto; los elementos 2–8 están libres para
-contornos, rellenos adicionales (degradados, texturas) y sombras internas. Se
-evalúan por orden de `Sort By`.
+| Campo | Tipo, default | Función |
+| --- | --- | --- |
+| `TransformTransform` | `1` | Activa la transformación de `Transform`. |
+| `TransformPivot`, `TransformRotation`, `TransformShear`, `TransformSize` | `0`, `1`, `0`, `0` | Qué ejes/operaciones expone la pestaña. |
+| `CharacterSizeX`, `CharacterSizeY` | `1` | Escala por eje (`WordSize*`, `LineSize*` iguales). |
+| `CharacterAngleX/Y/Z` | `0` | Rotación 3D por carácter. |
+| `CharacterRotationOrder` | `0` | Orden de las rotaciones. |
+| `CharacterShearX`, `CharacterShearY` | `0` | Inclinación. |
+| `CharacterOffset` (+ `CharacterOffsetZ`) | Point, `{0, 0}` | Desplazamiento. |
+| `CharacterPivot` (+ `CharacterPivotZ`) | Point | Eje de transformación. |
+| `Pivot`, `PivotZ` | Point / `0` | Pivote global de la pestaña. |
+| `AngleX`, `AngleY`, `AngleZ` | `0` | Rotaciones globales. |
+| `RotationOrder` | `0` | Orden global. |
 
-| # | Uso típico |
-| --- | --- |
-| 1 | Relleno del texto (`Text Fill`) — activo por defecto |
-| 2 | Contorno (`Text Outline`) |
-| 3 | Sombra interna / segundo relleno desplazado |
-| 4 | Borde exterior (`Border Fill`) |
-| 5 | Contorno del borde (`Border Outline`) |
-| 6–8 | Capas extra: degradados, texturas, brillos |
+## Pestaña Shading: ocho elementos
 
-### Controles por elemento
+`ShadingElements = 1` indica cuántos elementos se muestran. Cada elemento `N`
+(1–8) expone las mismas entradas con el sufijo `N`; el volcado documenta el
+elemento 1, que viene habilitado, y el resto arranca en `0`.
 
-- **Enabled**: apaga el elemento sin borrarlo.
-- **Sort By**: prioridad 1–8 (1 = arriba) o `Z Depth` según `Z Position`.
-- **Name**: etiqueta para identificarlo en el inspector.
-- **Appearance**: `Text Fill`, `Text Outline`, `Border Fill`, `Border Outline`.
-- **Opacity**: transparencia global del elemento (preferible a bajar `Alpha`).
-- **Blending**: `Composite` (se mezcla consigo mismo), `Solid`, `Transparent`.
-- **Thickness** (Outline): grosor del contorno.
-- **Adapt Thickness to Perspective** (Outline).
-- **Outside Only** (Outline): por defecto el contorno va centrado en el borde.
-- **Join Style** (Outline): `Sharp`, `Rounded`, `Beveled`.
-- **Line Style** (Outline): línea sólida o patrones de guiones/puntos.
-- **Level** (Border Fill): `Text`, `Line`, `Word`, `Character`.
-- **Extend Horizontal / Extend Vertical / Round** (Border).
-- **Softness X / Softness Y**: suavizado del elemento en cada eje.
-- **Apply Softness to Fill Color**: aplica el blur al relleno (se nota con texturas).
-- **Softness Glow**: glow sobre la parte suavizada.
+| Campo (sufijo `1`) | Tipo, default | Función |
+| --- | --- | --- |
+| `Enabled1` | `1` (`2`–`8`: `0`) | Activa el elemento. |
+| `Name1` | `"White Solid Fill"` | Etiqueta. Defaults 2–4: `Red Outline`, `Black Shadow`, `Blue Border`; 5–8: `Element 5`…`Element 8`. |
+| `Type1` | `0` | Tipo de elemento de la UI. |
+| `ElementShape1` | `0` | Forma del elemento; `0` es el relleno de texto que trae por defecto. |
+| `Opacity1` | `1` | Transparencia global del elemento. |
+| `Properties1` | `1` | Muestra las propiedades avanzadas. |
+| `PriorityBack1` | `8` | Prioridad en el apilado (`8` = atrás). |
+| `Position1` | `1` | Posición en el orden de elementos. |
+| `Thickness1` | `0.02` | Grosor del contorno. |
+| `OutsideOnly1` | `0` | Contorno solo por fuera. |
+| `AdaptThicknessToPerspective1` | `0` | Ajusta el grosor a la perspectiva. |
+| `JoinStyle1` | `1` | Unión de esquinas (Sharp/Rounded/Beveled). |
+| `LineStyle1` | `0` | Línea sólida o patrones. |
+| `MiterLimit1` | `10` | Límite del inglete. |
+| `Overlap1` | `2` | Modo de mezcla entre caracteres solapados (`2` = Composite). |
+| `Level1` | `3` | Nivel del borde: Text/Line/Word/Character. |
+| `ExtendHorizontal1`, `ExtendVertical1` | `0` | Extensión del borde. |
+| `Round1` | `0` | Redondeo del borde. |
+| `Rotation1` | `0` | Rotación del elemento de sombreado. |
+| `AngleX1`, `AngleY1`, `AngleZ1` | `0` | Rotación 3D del elemento. |
+| `Pivot1` (+ `PivotZ1`) | Point / `0` | Pivote del elemento. |
+| `Offset1` (+ `OffsetZ1`) | Point / `0` | Desplazamiento (sombras internas). |
+| `Size1` | `0` | Tamaño del elemento. |
+| `SizeX1`, `SizeY1` | `1` | Escala por eje. |
+| `Shear1`, `ShearX1`, `ShearY1` | `0` | Inclinación. |
+| `PivotNest1` | `0` | Agrupación del panel. |
+| `OverrideColor1` | `0` | Fuerza un color propio en vez del color del texto. |
+| `ColorBrush1` | `0` | Modo pincel para el color. |
+| `ColorFile1` | Text, `""` | Archivo de imagen para el color. |
+| `ColorImage1` | Image, `nil` | Nodo de imagen usado como color/textura. |
+| `ShadingGradient1` | Gradient | Degradado del elemento (objeto `Gradient`, no una tabla inline). |
+| `Softness1` | `1` | Suavizado general. |
+| `SoftnessX1`, `SoftnessY1` | `0` | Suavizado por eje. |
+| `SoftnessBlend1` | `1` | Mezcla del suavizado. |
+| `SoftnessGlow1` | `0` | Glow sobre la parte suavizada. |
+| `SoftnessOnFillColorToo1` | `0` | Aplica el suavizado también al relleno. |
+| `ImageSource1` | `0` | Origen de imagen: Tool / Clip / Brush. |
+| `ImageShadingSampling1` | `1` | Muestreo: Pixel / Area / None. |
+| `ImageShadingEdges1` | `1` | Tratamiento de bordes de la imagen. |
+| `ShadingMapping1` | `1` | Modo de mapeo de la imagen. |
+| `ShadingMappingAngle1` | `0` | Ángulo del mapeo. |
+| `ShadingMappingAspect1` | `1` | Aspecto del mapeo. |
+| `ShadingMappingLevel1` | `4` | Nivel del mapeo (Full/Text/Line/Word/Character). |
+| `ShadingMappingSize1` | `1` | Escala del mapeo. |
+| `ShadingMappingSpacer1` | `0` | Separador. |
+| `CleanIntersections1` | `0` | Limpia intersecciones del contorno. |
+| `ElementSeparator1`, `ElementSpacer1` | `0` | Separadores de la UI. |
+| `Select`, `SelectElement`, `SelectTransform` | `0` | Selectores del inspector. |
+| `SortShadingElements` | `0` | Orden de apilado (0 = manual). |
 
-### Color
+Contorno limpio por fuera: elemento 2 con `Enabled2 = 1`,
+`ElementShape2` de contorno, `Thickness2` proporcional al `Size` del texto y
+`OutsideOnly2 = 1`. Sombra interna: `ElementShape` de relleno con `Offset1`
+desplazado y `PriorityBack1` bajo.
 
-- **Type** `Solid`: color plano (`Color = {r, g, b, a}`).
-- **Type** `Image`: textura desde un nodo (`Color Image`), un archivo (`Clip`) o
-  un pincel (`Brush`); incluye `Image Sampling` (`Pixel`, `Area`, `None`),
-  `Image Edges`, `Shading Mapping`, `Mapping Angle/Size/Aspect/Level`.
-- **Type** `Gradient`: paradas de color sobre una barra (clic abajo agrega,
-  arrastrar mueve, Ctrl+arrastrar copia, arrastrar arriba borra).
+## Máscara
 
-### Esqueleto Lua
+| Campo | Tipo, default | Notas |
+| --- | --- | --- |
+| `EffectMask` | Mask, `nil` | Conexión `SourceOp`/`Source = "Mask"`. |
+| `EffectMask_LayerSelect` | FuID, `:Auto` | Canal usado por la máscara. |
+| `FitMask` | FuID, `Crop` | Ajuste de la máscara al canvas. |
+| `MaskChannel` | `3` | Canal procesado. |
+| `MaskLow`, `MaskHigh` | `0`, `1` | Rango de la máscara. |
+| `MaskClipBlack`, `MaskClipWhite` | `1` | Recorte de extremos. |
+| `ApplyMaskInverted` | `0` | Invierte la máscara. |
+| `MultiplyByMask` | `0` | Multiplica la salida por la máscara. |
 
-Los comps locales de Reactor no traen `ShadingElements`, así que el bloque
-siguiente es el **esqueleto del nodo** (nombres de elemento y color), no un
-volcado verificado. Cuando se pegue un volcado real de Resolve, reemplazarlo y
-anotar la fecha:
+## Canvas, render y scripts
 
-```lua
-TextPlus {
-    Inputs = {
-        -- ...
-        ShadingElements = {
-            [1] = TextOutline {
-                Inputs = {
-                    Enabled = Input { Value = 1, },
-                    Color = Input { Value = { 1, 1, 1, 1 }, },
-                },
-            },
-            [2] = TextOutline {
-                Inputs = {
-                    Enabled = Input { Value = 1, },
-                    ElementShape = Input { Value = FuID { "Outline" }, },
-                    Thickness = Input { Value = 0.01 },
-                    OutsideOnly = Input { Value = 1, },
-                    Color = Input { Value = { 0, 0, 0, 1 }, },
-                },
-            },
-        },
-    },
-},
-```
+| Campo | Tipo, default | Notas |
+| --- | --- | --- |
+| `Width`, `Height` | `1920`, `1080` | Resolución del nodo. |
+| `PixelAspect` | Point, `{1, 1}` | Aspecto de píxel. |
+| `UseFrameFormatSettings` | `1` | `0` para respetar `Width`/`Height` al importar. |
+| `Depth` | `0` | Profundidad Z. |
+| `ProcessMode` | FuID, `FullFrames` | Modo de procesamiento. |
+| `Quality` | `2` | Calidad de render. |
+| `AntiAliasing` | `32` | Muestras de antialiasing. |
+| `SampleSpread` | `1` | Dispersión de muestras. |
+| `MotionBlur` | `0` | Motion blur. |
+| `ShutterAngle` | `180` | Obturador del motion blur. |
+| `RenderPath` | `1` | Ruta de render. |
+| `Background` | `1` | Compone sobre el fondo del comp. |
+| `Clip` | `0` | Recorta el texto al canvas. |
+| `ClipCharactersBehindCamera` | `1` | Oculta caracteres detrás de cámara. |
+| `HideInputs` | `0` | Oculta entradas en el visor. |
+| `Internal` | `0` | Nodo interno. |
+| `Blank2`, `Blank5` | `0` | Huecos reservados por Fusion. |
+| `GlobalIn`, `GlobalOut` | `0`, `149` | Rango temporal. |
+| `Start`, `End` | `0`, `1` | Recorte temporal. |
+| `StartRenderScript`, `EndRenderScript`, `FrameRenderScript` | Text, `""` | Scripts por frame. |
+| `StartRenderScripts`, `EndRenderScripts`, `FrameRenderScriptNest` | `0`, `0`, `1` | Interruptores de los scripts. |
+| `Comments`, `CommentsNest` | Text `""`, `1` | Comentarios del nodo. |
+| `SettingsNest`, `ImageNest`, `LayersNest` | `1` | Agrupación de paneles. |
 
-Para un contorno nítido por fuera: elemento 2 con `Text Outline`, `Thickness`
-proporcional al `Size` del texto y `Outside Only` activo. Para sombra interna:
-un `Text Fill` extra con `Color` oscuro y `Offset`/`Center` desplazado, ordenado
-antes del relleno principal.
+## Gamut (inyectado por Resolve)
+
+Resolve agrega automáticamente el bloque `Gamut.*`
+(`Gamut.SLogVersion = FuID { "SLog2" }`, `Gamut.ColorSpace = NoChange`,
+`Gamut.CustomGamma = 2.4`, `Gamut.ISO = 800`, …). **No se emite desde NodeSign**
+y no hace falta replicarlo; Fusion lo completa al crear el nodo.
 
 ## Uso en NodeSign
 
@@ -189,7 +275,8 @@ planas).
 | Texto invisible | `Alpha1 = 0`, `GlobalOut` antes del frame, o `StyledText` vacío. |
 | Fuente sustituida | `Style` con el ancho duplicado (`Condensed Thin` en `Font`). |
 | Texto recortado | `Width`/`Height` del canvas menores que el texto. |
-| Borde no aparece | `ShadingElements` sin elemento `Text Outline` habilitado. |
+| Borde no aparece | Elemento 2–8 apagado (`Enabled2 = 0`) o `ElementShape` de relleno. |
+| Nodo vacío al importar | `ShadingElements` escrito como tabla de sub-nodos en vez de número. |
 
 Referencias: [wiring-rules.md](../wiring-rules.md),
 [shapes-and-masks.md](../shapes-and-masks.md).
