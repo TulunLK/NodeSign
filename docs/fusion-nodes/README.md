@@ -70,6 +70,15 @@ deformado. Por eso cada frame emite su resolución real:
    arranca con el formato del diseño: presets `1920×1080`, `1080×1920`,
    `2160×3840`, `1080×1080` y ancho/alto a medida.
 
+#### Calibración por orientación
+
+Como `Size` se mide contra el alto, `~/.config/nodesign/fonts.json` guarda un
+perfil por orientación: `horizontal`, `vertical` o `square`. Una fuente
+calibrada en `1920×1080` **no** cuenta como calibrada en `1080×1920` (el banner
+muestra `⚠ Sin calibrar` y el frame entra en el kit); el mismo perfil horizontal
+sirve para todo formato horizontal, `1280×720` o `3840×2160`. Las entradas
+anteriores a este esquema se leen como `horizontal`, que es donde se midieron.
+
 ## Normalización
 
 | Magnitud | Fórmula |

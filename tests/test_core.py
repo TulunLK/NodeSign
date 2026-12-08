@@ -887,9 +887,9 @@ class PairTest(unittest.TestCase):
         self.assertEqual(saved, path)
         with open(path) as f:
             data = json.load(f)
-        self.assertEqual(data["version"], 2)
+        self.assertEqual(data["version"], 3)
         self.assertIn("Montserrat", data["fonts"])      # migrada, no pisada
-        ent = data["fonts"]["Inter"]["Regular"]
+        ent = data["fonts"]["Inter"]["Regular"]["horizontal"]
         self.assertAlmostEqual(ent["size_scale"], 1.1702)
         self.assertEqual(ent["source"], "pair")
         self.assertIn("calibrated_at", ent)
@@ -946,8 +946,8 @@ class PairTest(unittest.TestCase):
         saved = CAL.save_manual("Open Sans", "Bold", 1.2234, 0.98,
                                 px=40, path=path)
         data = json.load(open(saved))
-        ent = data["fonts"]["Open Sans"]["Bold"]
-        self.assertEqual(data["version"], 2)
+        ent = data["fonts"]["Open Sans"]["Bold"]["horizontal"]
+        self.assertEqual(data["version"], 3)
         self.assertEqual(ent["size_scale"], 1.2234)
         self.assertEqual(ent["tracking"], [[40.0, 0.98]])
         self.assertEqual(ent["source"], "manual")
@@ -1001,14 +1001,15 @@ class FontDbTest(unittest.TestCase):
         self.assertFalse(fontdb.is_calibrated("Inter", "Bold"))
         self.assertTrue(fontdb.is_calibrated("Inter", "Regular"))
 
-    def test_save_escribe_v2_y_no_borra(self):
+    def test_save_escribe_v3_y_no_borra(self):
         self._use({"fonts": {"Otra": {"Regular": {"size_scale": 1.1}}}})
         fontdb.save("Libre", "Black", {"size_scale": 1.4}, path=self.path)
         with open(self.path) as f:
             data = json.load(f)
-        self.assertEqual(data["version"], 2)
+        self.assertEqual(data["version"], 3)
         self.assertIn("Otra", data["fonts"])
-        self.assertEqual(data["fonts"]["Libre"]["Black"]["size_scale"], 1.4)
+        self.assertEqual(
+            data["fonts"]["Libre"]["Black"]["horizontal"]["size_scale"], 1.4)
 
 
 class PairImagesTest(unittest.TestCase):

@@ -703,7 +703,8 @@ class MainWindow(Adw.ApplicationWindow):
         for man in mans:
             for f in font_status(man or {}):
                 key = (f["family"].casefold(),
-                       (f.get("style") or "").casefold())
+                       (f.get("style") or "").casefold(),
+                       f.get("orientation"))
                 if key not in seen:
                     seen.add(key)
                     st.append(f)
@@ -1287,8 +1288,12 @@ class MainWindow(Adw.ApplicationWindow):
         cur_header = [None]
         grid_row = [0]
 
-        def add_frame_header(name):
-            lab = Gtk.Label(label="Frame: %s" % name)
+        def add_frame_header(name, fw=None, fh=None):
+            title = "Frame: %s" % name
+            if fw and fh:
+                title += " (%d×%d — %s)" % (int(round(fw)), int(round(fh)),
+                                            fontdb.get_orientation(fw, fh))
+            lab = Gtk.Label(label=title)
             lab.set_halign(Gtk.Align.START)
             lab.set_xalign(0)
             lab.add_css_class("opt-label")
@@ -1298,19 +1303,42 @@ class MainWindow(Adw.ApplicationWindow):
             header_items[lab] = []
             cur_header[0] = lab
 
+        def frame_w():
+            return float(fw_sp.get_value())
+
         def frame_h():
             return float(fh_sp.get_value())
+
+        def frame_ori():
+            return fontdb.get_orientation(frame_w(), frame_h())
+
+        def item_w(item):
+            """Ancho real del frame de esa fila (diseños multi-formato)."""
+            return float(item.get("frame_width") or frame_w())
 
         def item_h(item):
             """Alto real del frame de esa fila (diseños multi-formato)."""
             return float(item.get("frame_height") or frame_h())
+
+        def item_ori(item):
+            return (item.get("orientation")
+                    or fontdb.get_orientation(item_w(item), item_h(item)))
+
+        def apply_format():
+            """El formato elegido pasa a ser el contexto de TODAS las filas."""
+            w, h, o = frame_w(), frame_h(), frame_ori()
+            for item in rows:
+                item["frame_width"], item["frame_height"] = w, h
+                item["orientation"] = o
+            refresh_states()
+            refresh_factors()
 
         def on_preset(_d=None, _p=None):
             i = ori.get_selected()
             if 0 <= i < len(presets) and presets[i][1]:
                 fw_sp.set_value(presets[i][1])
                 fh_sp.set_value(presets[i][2])
-            refresh_factors()
+            apply_format()
 
         def badge_text(okc, installed):
             if okc:
@@ -1334,6 +1362,18 @@ class MainWindow(Adw.ApplicationWindow):
             a.set_tooltip_text("Recalibrar sólo esta fuente" if okc
                                else "Calibrar sólo esta fuente")
 
+        def refresh_states():
+            """Recalcula ✓/⚠ de cada fila según la orientación de su frame."""
+            for item in rows:
+                fam = item["fam"].get_text().strip()
+                style = item["sty"].get_text().strip() or "Regular"
+                ent = (fontdb.lookup(fam, style, item_ori(item))
+                       if fam else {})
+                item["okc"] = bool(ent) and \
+                    ent.get("source") in VERIFIED_SOURCES
+                item["installed"] = fonts.style_installed(fam, style)
+                paint(item)
+
         def refresh_banner():
             mans = [m for m in (getattr(self, "_last_designs", None) or [])
                     if m]
@@ -1356,7 +1396,8 @@ class MainWindow(Adw.ApplicationWindow):
             try:
                 fac = save_row_values(fam, style, item["px"].get_value(),
                                       size, item["tr"].get_value(),
-                                      item_h(item))
+                                      item_h(item), item_w(item),
+                                      item_ori(item))
             except Exception as e:  # noqa: BLE001
                 st.set_text("%s %s: %s" % (fam, style, e))
                 return
@@ -1384,11 +1425,14 @@ class MainWindow(Adw.ApplicationWindow):
             fam0 = prefill.get("family") or ""
             style0 = prefill.get("style") or "Regular"
             px0 = float(prefill.get("px") or 100.0)
-            cur = fontdb.lookup(fam0, style0) if fam0 else {}
+            row_fw = float(prefill.get("frame_width") or frame_w())
+            row_fh = float(prefill.get("frame_height") or frame_h())
+            row_ori = (prefill.get("orientation")
+                       or fontdb.get_orientation(row_fw, row_fh))
+            cur = fontdb.lookup(fam0, style0, row_ori) if fam0 else {}
             pts = cur.get("tracking") or []
             size0 = prefill.get("size")
             tr0 = prefill.get("tracking")
-            row_fh = float(prefill.get("frame_height") or frame_h())
             if size0 is None:
                 size0 = cur.get("fusion_size")
             if size0 is None:
@@ -1416,7 +1460,7 @@ class MainWindow(Adw.ApplicationWindow):
                          else (float(pts[0][1]) if pts else 1.0))
             fac = Gtk.Label(label="")
             fac.add_css_class("dim-label")
-            ent = fontdb.lookup(fam0, style0) if fam0 else {}
+            ent = fontdb.lookup(fam0, style0, row_ori) if fam0 else {}
             okc = ent.get("source") in VERIFIED_SOURCES
             installed = fonts.style_installed(fam0, style0)
             badge = Gtk.Label(label="")
@@ -1440,7 +1484,8 @@ class MainWindow(Adw.ApplicationWindow):
                     "px": spx, "size": ssz, "tr": tr, "fac": fac,
                     "badge": badge, "act": act, "installed": installed,
                     "dirty": False, "okc": okc, "header": cur_header[0],
-                    "frame_height": row_fh,
+                    "frame_width": row_fw, "frame_height": row_fh,
+                    "orientation": row_ori,
                     "widgets": (fam, sty, spx, ssz, tr, fac, badge, act,
                                 delb)}
             paint(item)
@@ -1515,7 +1560,9 @@ class MainWindow(Adw.ApplicationWindow):
         if multi and groups:
             for name, rows_f in groups:
                 if name:
-                    add_frame_header(name)
+                    row0 = rows_f[0] if rows_f else {}
+                    add_frame_header(name, row0.get("frame_width"),
+                                     row0.get("frame_height"))
                 for prefill in rows_f:
                     add_row(prefill)
         else:
@@ -1537,8 +1584,8 @@ class MainWindow(Adw.ApplicationWindow):
         only_chk.connect("toggled", apply_filter)
         apply_filter()
         ori.connect("notify::selected", on_preset)
-        fw_sp.connect("value-changed", lambda _s: refresh_factors())
-        fh_sp.connect("value-changed", lambda _s: refresh_factors())
+        fw_sp.connect("value-changed", lambda _s: apply_format())
+        fh_sp.connect("value-changed", lambda _s: apply_format())
 
         add_btn = Gtk.Button(label="+ Agregar otra fuente")
         add_btn.set_halign(Gtk.Align.START)
@@ -1567,7 +1614,6 @@ class MainWindow(Adw.ApplicationWindow):
             win.destroy()
 
         def save(_b):
-            h = frame_h()
             done, errs = [], []
             targets = row_targets(rows)
             if not targets:
@@ -1587,7 +1633,9 @@ class MainWindow(Adw.ApplicationWindow):
                     continue
                 try:
                     fac = save_row_values(fam, style, px, size,
-                                          item["tr"].get_value(), h)
+                                          item["tr"].get_value(),
+                                          item_h(item), item_w(item),
+                                          item_ori(item))
                     item["dirty"] = False
                     item["okc"] = True
                     item["installed"] = fonts.style_installed(fam, style)

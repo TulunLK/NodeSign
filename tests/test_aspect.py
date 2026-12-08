@@ -1,8 +1,15 @@
 """Cualquier relación de aspecto: 16:9, 9:16, 1:1 y tamaños a medida."""
 import json
 import re
+import os
 import tempfile
 import unittest
+
+# sin base aislada, el cálculo automático de métricas escribiría en la
+# calibración real del usuario
+os.environ.setdefault("D2F_FONTS_JSON",
+                      os.path.join(tempfile.gettempdir(),
+                                   "d2f-aspect-sin-calibracion.json"))
 
 from d2f import model
 from d2f.comp import _text_size, generate_comp

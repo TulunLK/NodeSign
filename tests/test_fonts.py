@@ -136,14 +136,14 @@ class AutoPriorityTest(unittest.TestCase):
         fontdb.invalidate()
         fonts._AUTO_CACHE.clear()
 
-    def test_calcula_y_persiste_v2(self):
+    def test_calcula_y_persiste_v3(self):
         with mock.patch("d2f.fonts.resolve_font_file", return_value=self.path):
             size = comp._text_size(100, 1920, 1080, "TestFamily", "Regular")
         self.assertEqual(size, round(100 / (1080 * 1.0), 6))
         with open(self.json, encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data["version"], 2)
-        ent = data["fonts"]["TestFamily"]["Regular"]
+        self.assertEqual(data["version"], 3)
+        ent = data["fonts"]["TestFamily"]["Regular"]["horizontal"]
         self.assertEqual(ent["source"], "opentype-metrics")
         self.assertEqual(ent["units_per_em"], 1000)
         self.assertEqual(ent["ascender"], 800)
@@ -181,7 +181,8 @@ class AutoPriorityTest(unittest.TestCase):
                          [[100.0, 0.967]])
         with open(self.json, encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data["fonts"]["Vieja"]["Regular"]["tracking"],
+        self.assertEqual(
+            data["fonts"]["Vieja"]["Regular"]["horizontal"]["tracking"],
                          [[100.0, 0.967]])
         # una entrada calibrada no se toca
         with open(self.json, "w", encoding="utf-8") as f:

@@ -40,6 +40,20 @@ FW, FH = 1920.0, 1080.0
 FONTS_JSON = "~/.config/nodesign/fonts.json"
 
 
+def frame_dims(manifest):
+    """(ancho, alto) del frame del manifest, con los defaults del generador."""
+    frame = (manifest or {}).get("frame") or {}
+    fw = float(frame.get("width") or 1920)
+    fh = float(frame.get("height") or 1080)
+    return fw, fh
+
+
+def manifest_orientation(manifest):
+    """Orientación de calibración que corresponde al frame del manifest."""
+    fw, fh = frame_dims(manifest)
+    return fontdb.get_orientation(fw, fh)
+
+
 def _today():
     import datetime
     return datetime.date.today().isoformat()
@@ -511,6 +525,7 @@ def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
             fused["style"].strip().lower() != t["font_style"].strip().lower():
         log("aviso: el diseño usa %r y el comp %r"
             % (t["font_style"], fused["style"]))
+    fw = float((manifest.get("frame") or {}).get("width") or 1920.0)
     fh = float(frame_h or manifest["frame"]["height"] or 1080.0)
     px = float(t.get("font_size_px") or 17.0)
     size = float(fused["size"])
@@ -533,7 +548,9 @@ def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
         "family": fam, "style": t.get("font_style") or fused["style"],
         "layer": lay.get("name"), "text": t.get("content"),
         "figcraft_px": px, "fusion_size": round(size, 6),
-        "fusion_tool": fused["tool"], "frame_height": fh,
+        "fusion_tool": fused["tool"], "frame_width": fw,
+        "frame_height": fh,
+        "orientation": fontdb.get_orientation(fw, fh),
         "size_scale": round(scale, 4),
         "spacing": fused["spacing"], "tracking": tracking,
         "measured": measured,
@@ -541,8 +558,12 @@ def calibrate_pair(src, fusion_comp, layer=None, family=None, frame_h=None,
     return res
 
 
-def save_pair(res, path=None):
+def save_pair(res, path=None, orientation=None):
     """Guarda/actualiza familia+estilo en fonts.json (sin tocar las demás)."""
+    ori = (orientation or res.get("orientation")
+           or (fontdb.get_orientation(res.get("frame_width"),
+                                      res.get("frame_height"))
+               if res.get("frame_width") else fontdb.DEFAULT_ORIENTATION))
     entry = {"size_scale": res["size_scale"],
              "tracking": [[res["figcraft_px"],
                            res.get("tracking") or res.get("spacing") or 1.0]],
@@ -551,7 +572,8 @@ def save_pair(res, path=None):
              "fusion_size": res["fusion_size"],
              "frame_height": res["frame_height"],
              "calibrated_at": _today()}
-    return fontdb.save(res["family"], res.get("style"), entry, path=path)
+    return fontdb.save(res["family"], res.get("style"), entry, path=path,
+                       orientation=ori)
 
 
 def print_pair_report(res, saved=None):
@@ -576,7 +598,8 @@ def print_pair_report(res, saved=None):
 
 
 def save_manual(family, style, size_scale, tracking=1.0, px=100.0,
-                fusion_size=None, frame_height=None, path=None):
+                fusion_size=None, frame_height=None, path=None,
+                orientation=None):
     """Guarda un factor corregido a mano (source "manual")."""
     scale = float(size_scale)
     if not 0.2 <= scale <= 5.0:
@@ -588,17 +611,28 @@ def save_manual(family, style, size_scale, tracking=1.0, px=100.0,
         entry["fusion_size"] = round(float(fusion_size), 6)
     if frame_height is not None:
         entry["frame_height"] = float(frame_height)
-    return fontdb.save(family, style, entry, path)
+    if orientation:
+        entry["orientation"] = orientation
+    return fontdb.save(family, style, entry, path, orientation=orientation)
 
 
-def save_row_values(family, style, px, fusion_size, tracking, frame_height):
+def save_row_values(family, style, px, fusion_size, tracking, frame_height,
+                    frame_width=None, orientation=None):
     """Persiste una fila de Calibración manual con el factor calculado.
 
     El Size de Fusion se mide contra el alto del frame: factor = px/(alto·Size).
+    La calibración queda guardada en la orientación del frame medido
+    (`horizontal` si no se conoce el ancho, que es donde se midió todo lo
+    anterior a este esquema).
     """
+    # sin ancho no hay orientación medible: queda en horizontal, que es
+    # donde se midió todo lo anterior a este esquema
+    ori = orientation or (fontdb.get_orientation(frame_width, frame_height)
+                          if frame_width else fontdb.DEFAULT_ORIENTATION)
     fac = float(px) / (float(frame_height) * float(fusion_size))
     save_manual(family, style, fac, tracking, px=px,
-                fusion_size=fusion_size, frame_height=frame_height)
+                fusion_size=fusion_size, frame_height=frame_height,
+                orientation=ori)
     return fac
 
 
@@ -618,9 +652,9 @@ def row_targets(rows):
     return [r for r in rows if r.get("okc") or r.get("dirty")]
 
 
-def uncalibrated(family, style=None):
-    """True si familia/estilo no está calibrada (usuario ni predefinida)."""
-    return not fontdb.is_calibrated(family, style)
+def uncalibrated(family, style=None, orientation=None):
+    """True si familia/estilo no está calibrada en esa orientación."""
+    return not fontdb.is_calibrated(family, style, orientation)
 
 
 VERIFIED_SOURCES = ("measured-pair", "pair", "pair-images", "pango",
@@ -652,6 +686,10 @@ def banner_text(groups, escape=None):
     blocks = []
     for g in groups or []:
         head = "<b>Frame: %s</b>" % esc(g.get("name") or "Frame")
+        if g.get("width") and g.get("height"):
+            head += " (%d×%d — %s)" % (int(round(g["width"])),
+                                       int(round(g["height"])),
+                                       g.get("orientation") or "")
         if not g.get("missing"):
             blocks.append(head + " — ✓ Todas las fuentes calibradas.")
             continue
@@ -673,9 +711,12 @@ def banner_groups(manifests):
     for man in manifests or []:
         man = man or {}
         st = font_status(man)
+        fw, fh = frame_dims(man)
         name = (man.get("frame") or {}).get("name") or "Frame"
         out.append({
             "name": name,
+            "width": fw, "height": fh,
+            "orientation": fontdb.get_orientation(fw, fh),
             "missing": [s for s in st if not s["calibrated"]],
             "calibrated": [s for s in st if s["calibrated"]],
         })
@@ -721,6 +762,7 @@ def font_status(manifest):
     verificada; una estimación `opentype-metrics` cuenta como sin calibrar.
     """
     seen, out = set(), []
+    ori = manifest_orientation(manifest)
     for lay in manifest.get("layers") or []:
         if lay.get("visible") is False:
             # una capa oculta no aporta tipografía visible al frame
@@ -737,7 +779,7 @@ def font_status(manifest):
         if not fam or key in seen:
             continue
         seen.add(key)
-        ent = fontdb.lookup(fam, style)
+        ent = fontdb.lookup(fam, style, ori)
         src = ent.get("source")
         out.append({
             "family": fam, "style": style or None,
@@ -745,6 +787,7 @@ def font_status(manifest):
             "calibrated": bool(ent) and src in VERIFIED_SOURCES,
             "installed": fonts.style_installed(fam, style),
             "source": src, "origin": ent.get("origin"),
+            "orientation": ori,
         })
     return out
 
@@ -757,6 +800,7 @@ def has_missing_system_fonts(status):
 def auto_fonts(manifest):
     """Pares familia/estilo resueltos por métricas OpenType (no bloqueantes)."""
     seen, out = set(), []
+    ori = manifest_orientation(manifest)
     for lay in manifest.get("layers") or []:
         if lay.get("visible") is False:
             continue
@@ -771,7 +815,7 @@ def auto_fonts(manifest):
         key = (fam.casefold(), style.casefold())
         if not fam or key in seen:
             continue
-        ent = fontdb.lookup(fam, style)
+        ent = fontdb.lookup(fam, style, ori)
         if ent.get("source") != fonts.AUTO_SOURCE:
             continue
         seen.add(key)
@@ -784,6 +828,7 @@ def auto_fonts(manifest):
 def missing_fonts(manifest):
     """Pares familia/estilo del diseño sin factor guardado."""
     seen, out = set(), []
+    ori = manifest_orientation(manifest)
     for lay in manifest.get("layers") or []:
         if lay.get("visible") is False:
             continue
@@ -796,7 +841,7 @@ def missing_fonts(manifest):
         # misma fuente: se canonicaliza para no reportar dos pares distintos.
         fam, style = fonts.split_width(fam, style)
         key = (fam.casefold(), style.casefold())
-        if not fam or key in seen or not uncalibrated(fam, style):
+        if not fam or key in seen or not uncalibrated(fam, style, ori):
             continue
         seen.add(key)
         out.append({"family": fam, "style": style,
@@ -835,8 +880,10 @@ def design_rows(manifest, frame_height=None):
         out.append({
             "family": fam, "style": style, "px": px,
             "size": _text_size(px, fw, fh, fam, style),
-            "tracking": text_tracking(px, fam, style),
+            "tracking": text_tracking(px, fam, style,
+                                      fontdb.get_orientation(fw, fh)),
             "frame_width": fw, "frame_height": fh,
+            "orientation": fontdb.get_orientation(fw, fh),
             "layer": lay.get("name"),
         })
     return out

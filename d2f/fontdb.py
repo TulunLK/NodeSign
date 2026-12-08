@@ -1,18 +1,25 @@
-"""Base de calibración tipográfica por familia y estilo.
+"""Base de calibración tipográfica por familia, estilo y orientación.
 
-Esquema v2:
+Esquema v3:
 
-    {"version": 2,
-     "fonts": {"Inter": {"Regular": {"size_scale": 1.17,
-                                     "tracking": [[40, 1.0], [105, 1.0]],
-                                     "source": "pair", ...}}}}
+    {"version": 3,
+     "fonts": {"Inter": {"Regular": {"horizontal": {"size_scale": 1.17,
+                                                    "tracking": [[40, 1.0]],
+                                                    "source": "pair", ...},
+                                     "vertical": {"size_scale": 1.19, ...}}}}}
+
+El `Size` de Fusion se mide contra el alto del frame, así que una calibración
+hecha en 1920×1080 no sirve igual en 1080×1920: por eso cada orientación
+(`horizontal`, `vertical`, `square`) guarda su propio perfil. Un perfil plano
+(sin clave de orientación) se migra a `"horizontal"`, que es donde se midió
+todo lo anterior a este esquema.
 
 Las entradas v1 (planas, `{familia: {size_scale, ...}}`) se migran en memoria
 al leerlas: si la entrada trae `style` se guarda bajo ese estilo; si no, bajo
 `"*"`, que significa «vale para toda la familia».
 
-Prioridad de búsqueda: calibración del usuario → base predefinida medida →
-valor por defecto del generador.
+Prioridad de búsqueda: calibración del usuario (de esa orientación) → base
+predefinida medida → valor por defecto del generador.
 """
 import json
 import os
@@ -23,11 +30,50 @@ LEGACY_USER_PATH = "~/.config/design2fusion/fonts.json"
 PREDEF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "data", "fonts_predefinidos.json")
 ANY_STYLE = "*"
+# Fuentes con medición real: una estimación automática nunca las pisa.
+VERIFIED_SOURCES = ("measured-pair", "pair", "pair-images", "pango",
+                    "manual")
+ORIENTATIONS = ("horizontal", "vertical", "square")
+DEFAULT_ORIENTATION = "horizontal"
 # CharacterSpacing por defecto para fuentes resueltas por metricas OpenType.
 # Medido con Roboto:Regular en Resolve 21 (2026-12).
 AUTO_TRACKING = 0.967
 
 _CACHE = {}
+
+
+def get_orientation(frame_w, frame_h):
+    """Orientación del frame: 'horizontal', 'vertical' o 'square'."""
+    try:
+        w, h = float(frame_w or 0), float(frame_h or 0)
+    except (TypeError, ValueError):
+        return DEFAULT_ORIENTATION
+    if w > h:
+        return "horizontal"
+    if h > w:
+        return "vertical"
+    return "square"
+
+
+def profiles(entry):
+    """Perfiles por orientación de un estilo: {orientación: calibración}.
+
+    Los estilos del esquema v2 (sin clave de orientación) se leen como un
+    único perfil `horizontal`: es donde se midieron esas calibraciones.
+    """
+    if not isinstance(entry, dict):
+        return {}
+    subs = {k: v for k, v in entry.items()
+            if k in ORIENTATIONS and isinstance(v, dict)}
+    if subs:
+        return subs
+    return {DEFAULT_ORIENTATION: entry}
+
+
+def orientation_of(frame_w, frame_h):
+    """Alias corto exportado para no importar dos nombres en las UIs."""
+    return get_orientation(frame_w, frame_h)
+
 
 
 def migrate_config(new_path=None, old_path=None):
@@ -75,10 +121,33 @@ def _read(path):
         data = {}
     if not isinstance(data, dict):
         data = {}
+    changed = _migrate_orientations(data)
     if _fix_auto_tracking(data):
+        changed = True
+    if changed:
         _persist_auto_tracking(path, data)
     _CACHE[path] = (mtime, data)
     return data
+
+
+def _migrate_orientations(data):
+    """Estilos del esquema v2 -> perfil `horizontal` (no se pierde nada)."""
+    changed = False
+    if data.get("fonts") and data.get("version") != 3:
+        data["version"] = 3
+        changed = True
+    for styles in (data.get("fonts") or {}).values():
+        if not isinstance(styles, dict):
+            continue
+        for sty, ent in list(styles.items()):
+            if not isinstance(ent, dict):
+                continue
+            if any(k in ORIENTATIONS and isinstance(v, dict)
+                   for k, v in ent.items()):
+                continue
+            styles[sty] = {DEFAULT_ORIENTATION: dict(ent)}
+            changed = True
+    return changed
 
 
 def _auto_value(family, style):
@@ -108,20 +177,19 @@ def _fix_auto_tracking(data):
         if not isinstance(styles, dict):
             continue
         for sty, ent in styles.items():
-            if not isinstance(ent, dict) or ent.get("source") != "opentype-metrics":
-                continue
-            if ent.get("tracking_version") == 3 and ent.get("tracking"):
-                continue
-            value = _auto_value(fam, sty)
-            if isinstance(value, (int, float)):
-                value = [[100.0, round(float(value), 4)]]
-            if not value:
-                continue
-            if ent.get("tracking") == value and ent.get("tracking_version") == 3:
-                continue
-            ent["tracking"] = value
-            ent["tracking_version"] = 3
-            changed = True
+            for prof in profiles(ent).values():
+                if prof.get("source") != "opentype-metrics":
+                    continue
+                if prof.get("tracking_version") == 3 and prof.get("tracking"):
+                    continue
+                value = _auto_value(fam, sty)
+                if isinstance(value, (int, float)):
+                    value = [[100.0, round(float(value), 4)]]
+                if not value:
+                    continue
+                prof["tracking"] = value
+                prof["tracking_version"] = 3
+                changed = True
     return changed
 
 
@@ -141,7 +209,8 @@ def normalize(data):
     if not isinstance(data, dict):
         return {"version": 2, "fonts": {}}
     if isinstance(data.get("fonts"), dict):
-        return {"version": 2, "fonts": data["fonts"]}
+        _migrate_orientations(data)
+        return {"version": 3, "fonts": data["fonts"]}
     fonts = {}
     for family, entry in data.items():
         if not isinstance(entry, dict) or "size_scale" not in entry:
@@ -149,7 +218,9 @@ def normalize(data):
         ent = dict(entry)
         style = ent.pop("style", None) or ANY_STYLE
         fonts.setdefault(family, {})[style] = ent
-    return {"version": 2, "fonts": fonts}
+    out = {"version": 3, "fonts": fonts}
+    _migrate_orientations(out)
+    return out
 
 
 def _family(fonts, family):
@@ -171,9 +242,12 @@ def predef_db():
     return normalize(_read(PREDEF_PATH))
 
 
-def lookup(family, style=None):
-    """Entrada calibrada para familia/estilo, o {}.
+def lookup(family, style=None, orientation=None):
+    """Entrada calibrada para familia/estilo en una orientación, o {}.
 
+    `orientation` es "horizontal", "vertical" o "square"; sin ella se usa el
+    primer perfil disponible (horizontal primero) para las llamadas que sólo
+    quieren saber si la fuente tiene alguna calibración.
     Devuelve una copia con `origin` ("user" o "predef") y `style` efectivo.
     Coincidencia exacta de estilo primero; `"*"` (familia completa) después.
     La variante de ancho viaja a la familia: ('Roboto', 'Condensed Thin') se
@@ -206,27 +280,47 @@ def lookup(family, style=None):
         elif ANY_STYLE in styles:
             key = ANY_STYLE
         if key:
-            ent = dict(styles[key])
+            prof = profiles(styles[key])
+            if orientation:
+                ent = dict(prof.get(orientation) or {})
+            else:
+                ent = dict(next((prof[o] for o in ORIENTATIONS
+                                 if o in prof), {}))
+            if not ent:
+                continue
             ent["origin"] = origin
             ent["style"] = None if key == ANY_STYLE else key
+            ent["orientation"] = orientation
             return ent
     return {}
 
 
-def is_calibrated(family, style=None):
-    return bool(lookup(family, style))
+def is_calibrated(family, style=None, orientation=None):
+    return bool(lookup(family, style, orientation))
 
 
-def save(family, style, entry, path=None):
-    """Fusiona una calibración en el archivo del usuario (esquema v2)."""
+def save(family, style, entry, path=None, orientation=None):
+    """Fusiona una calibración en el archivo del usuario (esquema v3)."""
     if not family:
         raise ValueError("falta la familia")
+    ori = orientation or DEFAULT_ORIENTATION
+    if ori not in ORIENTATIONS:
+        raise ValueError("orientación inválida: %r" % (orientation,))
     path = os.path.expanduser(path or user_path())
     data = normalize(_read(path))
     ent = dict(entry)
     ent.pop("origin", None)
     ent.pop("style", None)
-    data["fonts"].setdefault(family, {})[style or ANY_STYLE] = ent
+    ent.pop("orientation", None)
+    styles = data["fonts"].setdefault(family, {})
+    prof = profiles(styles.get(style or ANY_STYLE))
+    prev = prof.get(ori) or {}
+    if (ent.get("source") == "opentype-metrics"
+            and prev.get("source") in VERIFIED_SOURCES):
+        # la métrica estimada no puede reemplazar una medición real
+        return path
+    prof[ori] = ent
+    styles[style or ANY_STYLE] = dict(prof)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1, ensure_ascii=False)

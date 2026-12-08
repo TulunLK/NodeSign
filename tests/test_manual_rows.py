@@ -84,7 +84,9 @@ class ManualRowTest(unittest.TestCase):
         with open(os.environ["D2F_FONTS_JSON"], encoding="utf-8") as f:
             data = json.load(f)
         esperado = [[85.0, 0.9777]]
-        self.assertEqual(data["fonts"]["Roboto"]["Thin"]["tracking"], esperado)
+        self.assertEqual(
+            data["fonts"]["Roboto"]["Thin"]["horizontal"]["tracking"],
+            esperado)
         self.assertEqual(fontdb.lookup("Roboto", "Thin")["tracking"], esperado)
         self.assertEqual(text_tracking(85, "Roboto", "Thin"), 0.9777)
 

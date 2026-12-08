@@ -71,9 +71,14 @@ def text_size_scale():
     return _TEXT_SCALE_CACHE["scale"]
 
 
-def font_calib(family=None, style=None):
-    """Factores calibrados de familia/estilo (usuario > predefinido > {})."""
-    return fontdb.lookup(family, style) if family else {}
+def font_calib(family=None, style=None, orientation=None):
+    """Factores calibrados de familia/estilo en una orientación.
+
+    `orientation` ("horizontal"/"vertical"/"square") separa las mediciones:
+    el Size de Fusion se mide contra el alto, así que un diseño vertical no
+    puede reusar la calibración hecha en horizontal.
+    """
+    return fontdb.lookup(family, style, orientation) if family else {}
 
 
 def _center_xy(cx, cy):
@@ -162,14 +167,14 @@ def full_frame_exr(png, rect, fw, fh, exr):
             os.remove(tmp)
 
 
-def text_tracking(px, family=None, style=None):
+def text_tracking(px, family=None, style=None, orientation=None):
     """CharacterSpacing de TextPlus para un font-size en px.
 
     Si la familia/estilo tiene calibración propia se interpola entre sus
     puntos; si no, se usa la curva general de Montserrat.
     """
     px = float(px or 17)
-    cal = font_calib(family, style)
+    cal = font_calib(family, style, orientation)
     pts = cal.get("tracking")
     if not pts and cal.get("source") == "opentype-metrics":
         return fontdb.AUTO_TRACKING
@@ -199,7 +204,8 @@ def _text_size(px, fw, fh, family=None, style=None):
     ~1,21x mayor (ver TEXT_SIZE_SCALE). Dividir por el ancho dejaba el texto al
     0,5625; dividir sólo por el alto lo dejaba ~1,21x grande.
     """
-    scale = font_calib(family, style).get("size_scale")
+    scale = font_calib(family, style,
+                       fontdb.get_orientation(fw, fh)).get("size_scale")
     if not scale and family:
         # nivel 3: métricas del binario instalado (se persiste como
         # source "opentype-metrics" para no reparsear en cada corrida)
@@ -257,8 +263,9 @@ def textplus_block(lay, fw, fh, name, pos=(0, 0), text_link=None):
              styled=styled,
              font=lua_q(fam),
              style=lua_q(fstyle),
-             size=size, track=text_tracking(t.get("font_size_px"),
-                                            fam, fstyle),
+             size=size, track=text_tracking(
+                 t.get("font_size_px"), fam, fstyle,
+                 fontdb.get_orientation(fw, fh)),
              r=r, g=g, b=b,
              cx=round(cx / fw, 6), cy=round(1.0 - cy / fh, 6),
              ang=lay.get("rotation_deg") or 0,
@@ -945,7 +952,8 @@ def inject_macro(preset, lay, fw, fh, name, source=None, params=None,
     tool = _upsert_input(tool, "CharacterSpacing",
                          "Value = %s" % text_tracking(
                              t.get("font_size_px"), t.get("font_family"),
-                             t.get("font_style")))
+                             t.get("font_style"),
+                             fontdb.get_orientation(fw, fh)))
     tool = _upsert_input(tool, "Center", "Value = { %s, %s }" % (cx, cy))
     for k, v in (("Red1", r), ("Green1", g), ("Blue1", b), ("Alpha1", 1)):
         tool = _upsert_input(tool, k, "Value = %s" % v)
