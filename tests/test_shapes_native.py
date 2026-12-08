@@ -193,12 +193,12 @@ class NativeShapesCompTest(unittest.TestCase):
         self.assertEqual(text.count("LX = 0, LY = 0"), 10)
 
     def test_elipse_cuadrada_conserva_la_proporcion(self):
-        """311x311: Height va por el alto del frame y la máscara lleva su buffer."""
+        """311x311: EllipseMask mide ambos diámetros contra el ancho del frame."""
         text = comp_text(manifest(layer("Circulo", "ELLIPSE", 311, 311,
                                         700, 400)))
         self.assertIn("EllipseMask", text)
         self.assertIn("Width = Input { Value = %s, }" % round(311 / FW, 6), text)
-        self.assertIn("Height = Input { Value = %s, }" % round(311 / FH, 6), text)
+        self.assertIn("Height = Input { Value = %s, }" % round(311 / FW, 6), text)
         # espacio de máscara explícito: sin esto Fusion asume buffer cuadrado
         self.assertIn("MaskWidth = Input { Value = 1920, }", text)
         self.assertIn("MaskHeight = Input { Value = 1080, }", text)
@@ -207,6 +207,8 @@ class NativeShapesCompTest(unittest.TestCase):
             r"(?<!Mask)Width = Input \{ Value = 1920,", text)), 1)
         self.assertEqual(len(re.findall(
             r"(?<!Mask)Height = Input \{ Value = 1080,", text)), 1)
+        # el Background debe usar la resolución explícita del frame
+        self.assertIn("UseFrameFormatSettings = Input { Value = 0, }", text)
 
     def test_backgrounds_llevan_resolucion_del_frame(self):
         """Sin Width/Height explícitos Fusion crea el Background 1:1 y las

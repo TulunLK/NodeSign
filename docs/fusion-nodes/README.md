@@ -42,13 +42,16 @@ UseFrameFormatSettings = Input { Value = 0, },   -- 0 = respetar Width/Height
   `MaskHeight`, `PixelAspect`, `UseFrameFormatSettings = 1` y `ClippingMode = None`.
   Sin `MaskWidth`/`MaskHeight`, `EllipseMask` asume un buffer cuadrado y mide su
   `Height` contra el ancho: un círculo 311×311 en 1920×1080 salía como óvalo.
+- **Bases de normalización por clase** (verificado en Resolve 21): `EllipseMask`
+  mide sus dos diámetros contra el **ancho** (`height_px / frame_w`), mientras
+  `RectangleMask` mide el alto contra el **alto** (`height_px / frame_h`).
 
 ## Normalización
 
 | Magnitud | Fórmula |
 | --- | --- |
 | Ancho de máscara | `width_px / frame_w` |
-| Alto de máscara | `height_px / frame_h` |
+| Alto de máscara | `height_px / frame_h` (`EllipseMask`: `height_px / frame_w`) |
 | Centro | `(x_px / frame_w, 1 - y_px / frame_h)` |
 | Radio de esquina | `radius_px / min(width_px, height_px)` |
 | Grosor de borde | `stroke_px / frame_w` |

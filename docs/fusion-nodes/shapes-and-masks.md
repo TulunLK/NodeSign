@@ -78,8 +78,18 @@ UseFrameFormatSettings = Input { Value = 1, },
 ClippingMode = Input { Value = FuID { "None" }, },
 ```
 
-Sin `MaskWidth`/`MaskHeight`, `EllipseMask` mide su alto contra el **ancho** del
-buffer (cuadrado por defecto), y una capa 311×311 sale como óvalo vertical.
+Sin `MaskWidth`/`MaskHeight`, `EllipseMask` asume un buffer cuadrado por defecto
+y una capa 311×311 sale como óvalo vertical.
+
+**Regla verificada en Resolve 21** (311×311 en 1920×1080):
+
+- `EllipseMask` mide **ambos diámetros contra el ancho** del frame:
+  `Width = width_px / frame_w` y `Height = height_px / frame_w`.
+  Un 311×311 emite `0.161979` en los dos ejes y sale círculo.
+- `RectangleMask` mide el alto contra el alto: `Height = height_px / frame_h`.
+  El mismo cuadrado emite `Width 0.161979` y `Height 0.287963`.
+
+Por eso NodeSign usa bases distintas según la clase de máscara.
 
 ## `RectangleMask`
 
@@ -106,10 +116,28 @@ TarjetaMask = RectangleMask {
 
 ## `EllipseMask`
 
-Idéntico a `RectangleMask` menos `CornerRadius`. `Width = height` implica un
-círculo solo si `Width` y `Height` se miden en la misma base; con `MaskWidth` /
-`MaskHeight` explícitos, un cuadrado de píxeles emite `w / frame_w` y
-`h / frame_h` y se ve círculo.
+Idéntico a `RectangleMask` menos `CornerRadius`, pero con **otra base de
+normalización**: sus dos valores son diámetros medidos contra el ancho del frame.
+
+```lua
+CirculoMask = EllipseMask {
+    Inputs = {
+        Center = Input { Value = { 0.5, 0.5 } },
+        Width = Input { Value = 0.161979 },   -- width_px / frame_w
+        Height = Input { Value = 0.161979 },  -- height_px / frame_w (¡no frame_h!)
+        Angle = Input { Value = 0.0 },
+        MaskWidth = Input { Value = 1920, },
+        MaskHeight = Input { Value = 1080, },
+        PixelAspect = Input { Value = { 1, 1 }, },
+        UseFrameFormatSettings = Input { Value = 1, },
+        ClippingMode = Input { Value = FuID { "None" }, },
+    },
+},
+```
+
+Para un círculo de `px` de diámetro en un frame `frame_w × frame_h`:
+`Width = Height = px / frame_w`. Una elipse no circular usa el mismo ancho como
+base: `Width = width_px / frame_w`, `Height = height_px / frame_w`.
 
 ## `TriangleMask`
 

@@ -318,13 +318,16 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
     cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
                         round(1.0 - lay["center_y"] / fh, 6))
     w = round(lay["width"] / fw, 6)
-    h = round(lay["height"] / fh, 6)
+    is_ellipse = s.get("type") in ("ELLIPSE", "CIRCLE")
+    # EllipseMask mide AMBOS ejes contra el ancho del frame (su Width y
+    # Height son diámetros); RectangleMask mide Height contra el alto.
+    # Con h/fh una elipse 311x311 en 1920x1080 salía 553 px de alto (óvalo).
+    h = round(lay["height"] / (fw if is_ellipse else fh), 6)
     # Fusion mide el ángulo al revés que Figma/Penpot.
     angle = -(lay.get("rotation_deg") or 0.0)
     cr = round(float(s.get("corner_radius") or 0.0) / min(lay["width"], lay["height"]) if min(lay["width"], lay["height"]) > 0 else 0.0, 4)
     cr = min(max(cr, 0.0), 0.5)
 
-    is_ellipse = s.get("type") in ("ELLIPSE", "CIRCLE")
     mask_kind = "EllipseMask" if is_ellipse else "RectangleMask"
 
     def mask_lines(mname, border=None):
@@ -384,11 +387,12 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
                         round(1.0 - lay["center_y"] / fh, 6))
     w = round(lay["width"] / fw, 6)
-    h = round(lay["height"] / fh, 6)
+    is_ellipse = (s.get("type") or g.get("shape_type")) == "ELLIPSE"
+    # Igual que en shape_block: EllipseMask mide sus dos ejes contra el ancho.
+    h = round(lay["height"] / (fw if is_ellipse else fh), 6)
     angle = lay.get("rotation_deg") or 0.0
     side = min(lay["width"], lay["height"]) or 1.0
     cr = min(max(float(lay.get("corner_radius") or 0.0) / side, 0.0), 0.5)
-    is_ellipse = (s.get("type") or g.get("shape_type")) == "ELLIPSE"
 
     lens = name + "Lens"
     erode = name + "LensErode"
