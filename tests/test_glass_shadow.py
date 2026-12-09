@@ -108,6 +108,17 @@ class GlassShadowTest(unittest.TestCase):
             text = f.read()
         self.assertIn("= PipeRouter", text)
         self.assertIn("EllipseLens = EllipseMask", text)
+        # lente inset de la receta (SoftEdge + borde negativo)
+        self.assertIn("EllipseLensInset = EllipseMask", text)
+        self.assertIn("SoftEdge = Input { Value = 0.0079 },", text)
+        self.assertIn("BorderWidth = Input { Value = -0.015", text)
+        self.assertIn("= Displace", text)
+        # sombra por silueta invertida (receta Liquid Glass)
+        self.assertIn("EllipseLensInverted = EllipseMask", text)
+        self.assertIn("Invert = Input { Value = 1 },", text)
+        self.assertIn("EllipseShadowSrc = Background", text)
+        self.assertIn("ApplyMaskInverted = Input { Value = 1 },", text)
+        self.assertIn("EllipseShadowMerge = Merge", text)
         self.assertIn("EllipseShadow = ofx.com.blackmagicdesign.resolvefx."
                       "DropShadow", text)
         # [4, 4] -> 45 grados y distancia 5.6569 / 1080
@@ -147,10 +158,11 @@ class GlassShadowTest(unittest.TestCase):
             text = f.read()
         # depth 100 y refraction 0.8 = receta histórica
         self.assertIn("Offset = Input { Value = -0.78 },", text)
-        self.assertIn("RefractionStrength = Input { Value = -1.5 },", text)
+        # refraction 0.8 -> 0.7, el valor de la receta verificada
+        self.assertIn("RefractionStrength = Input { Value = 0.7 },", text)
         self.assertIn("Spread = Input { Value = 0.84 },", text)
-        # frost 0 => sin desenfoque (el vidrio es refracción)
-        self.assertIn("XBlurSize = Input { Value = 0.0 },", text)
+        # frost 0 => sin nodo Blur (el vidrio es refracción)
+        self.assertNotIn("XBlurSize", text)
 
     def test_parametros_del_usuario_luz_y_apertura(self):
         nodo = dict(ELLIPSE)
@@ -164,8 +176,11 @@ class GlassShadowTest(unittest.TestCase):
             text = f.read()
         self.assertIn("Spread = Input { Value = 0.78 },", text)
         self.assertIn("TopLeftAlpha = Input { Value = 0.375 },", text)
-        # luz a 45 grados: cos y sin iguales, medialuna desplazada
-        self.assertIn("Center = Input { Value = { 0.5141, 0.4611 } }", text)
+        # luz a 45 grados: cos y sin iguales, anillo desplazado
+        self.assertIn("Center = Input { Value = { 0.5141, 0.5141 } }", text)
+        # anillo hueco del brillo de borde
+        self.assertIn("Solid = Input { Value = 0 },", text)
+        self.assertIn("BorderWidth = Input { Value = 0.003 },", text)
 
     def test_listas_anidadas_en_effects_y_fills_no_revientan(self):
         nodo = dict(ELLIPSE)

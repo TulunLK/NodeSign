@@ -450,20 +450,62 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
     return "\n".join(parts)
 
 
-def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
-    """Vidrio estilo Figma "Liquid Glass": frost + refracción + brillos de borde.
-
-    Reproduce la cadena de ~/Descargas/Liquid Glass.comp: se desenfoca el fondo,
-    se refracta con la forma de la lente (Displace) y se compone sólo dentro de
-    la máscara, con dos medialunas especulares en los bordes.
-
-    El nodo `<name>Backdrop` es la entrada: ahí se conecta lo que queda detrás
-    (las capas de abajo). El resultado final se llama `name`, así los efectos
-    aguas abajo siguen enganchando igual.
-    """
+def _glass_geometry(lay, fw, fh):
+    """Geometría de la lente de vidrio a partir de la capa."""
     s = lay.get("shape") or {}
     g = lay.get("glass") or {}
-    # Parámetros de FigCraft 0.20 (los legacy solo traían `radius`).
+    is_ellipse = (s.get("type") or g.get("shape_type")) == "ELLIPSE"
+    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
+                        round(1.0 - lay["center_y"] / fh, 6))
+    side = min(float(lay["width"]), float(lay["height"])) or 1.0
+    return {
+        "kind": "EllipseMask" if is_ellipse else "RectangleMask",
+        "cx": cx, "cy": cy,
+        "w": round(lay["width"] / fw, 6),
+        # EllipseMask mide sus dos ejes contra el ancho (ver ficha).
+        "h": round(lay["height"] / (fw if is_ellipse else fh), 6),
+        "angle": lay.get("rotation_deg") or 0.0,
+        "corner": None if is_ellipse else round(
+            min(max(float(lay.get("corner_radius") or 0.0) / side, 0.0), 0.5), 4),
+        "side": side,
+    }
+
+
+def _lens_vals(geo, fw, fh, inset=False, invert=False):
+    """Inputs de la máscara de la lente (contexto de buffer incluido)."""
+    vals = {
+        "Center": (geo["cx"], geo["cy"]),
+        "Width": geo["w"], "Height": geo["h"], "Angle": geo["angle"],
+        "MaskWidth": int(round(fw)), "MaskHeight": int(round(fh)),
+        "PixelAspect": (1, 1), "UseFrameFormatSettings": 1,
+        "ClippingMode": "None",
+    }
+    if geo["corner"]:
+        vals["CornerRadius"] = geo["corner"]
+    if invert:
+        vals["Invert"] = 1
+    if inset:
+        # Inset de la receta: borde negativo (encoge) + borde suave, escalado
+        # al tamaño de la lente (en la receta: -0.013 sobre una lente de 634 px).
+        vals["SoftEdge"] = 0.0079
+        vals["BorderWidth"] = -round(0.04 * geo["side"] / fw, 6)
+    return vals
+
+
+def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
+    """Vidrio "Liquid Glass" con la arquitectura de la receta real.
+
+    Sigue `docs/fusion-nodes/recipes/liquid-glass.md`: la lente refracta el
+    fondo con `Displace` (la máscara inset es el campo de desplazamiento y su
+    Center alimenta al Displace), se recorta con la máscara nativa de la forma
+    y se añade un brillo de borde especular. No hay Glow: solo un `Blur` si la
+    escarcha (`frost`) es mayor que cero.
+
+    `<name>Backdrop` (PipeRouter) es la entrada con lo que queda detrás; el
+    resultado final se llama `name`, así los efectos aguas abajo enganchan
+    igual que en el resto de capas.
+    """
+    g = lay.get("glass") or {}
     refr = float(g.get("refraction") if g.get("refraction") is not None else 0.8)
     frost = float(g.get("frost") or 0.0)
     depth = float(g.get("depth") if g.get("depth") is not None else 100.0)
@@ -479,115 +521,100 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
         frost_px = round(float(g["radius"]), 2)
     elif not frost_px:
         frost_px = round(float(radius_px), 2)
-    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
-                        round(1.0 - lay["center_y"] / fh, 6))
-    w = round(lay["width"] / fw, 6)
-    is_ellipse = (s.get("type") or g.get("shape_type")) == "ELLIPSE"
-    # Igual que en shape_block: EllipseMask mide sus dos ejes contra el ancho.
-    h = round(lay["height"] / (fw if is_ellipse else fh), 6)
-    angle = lay.get("rotation_deg") or 0.0
-    side = min(lay["width"], lay["height"]) or 1.0
-    cr = min(max(float(lay.get("corner_radius") or 0.0) / side, 0.0), 0.5)
 
+    geo = _glass_geometry(lay, fw, fh)
     lens = name + "Lens"
-    erode = name + "LensErode"
-    glow = name + "GlassGlow"
-    blur = name + "GlassBlur"
-    disp = name + "Displace"
-    r1a, r1b, r1 = name + "Rim1a", name + "Rim1b", name + "Rim1"
-    r2a, r2b, r2 = name + "Rim2a", name + "Rim2b", name + "Rim2"
-    m1, m2 = name + "GlassA", name + "GlassB"
+    inset = name + "LensInset"
 
-    parts = []
+    parts = [tool_block(name + "Backdrop", "PipeRouter",
+                        pos=(pos[0] - 560, pos[1]))]
+    src = name + "Backdrop"
+    if frost_px > 0:
+        parts.append(tool_block(name + "Frost", "Blur", {
+            "XBlurSize": frost_px,
+        }, conns={"Input": (src, "Output")}, pos=(pos[0] - 480, pos[1])))
+        src = name + "Frost"
 
-    # entrada: lo que hay detrás del vidrio (el usuario la conecta)
-    parts.append(tool_block(name + "Backdrop", "PipeRouter", pos=(pos[0] - 520, pos[1])))
+    # lente y su copia inset (SoftEdge + BorderWidth negativo)
+    parts.append(tool_block(lens, geo["kind"], _lens_vals(geo, fw, fh),
+                            pos=(pos[0] - 420, pos[1] + 90)))
+    parts.append(tool_block(inset, geo["kind"],
+                            _lens_vals(geo, fw, fh, inset=True),
+                            pos=(pos[0] - 420, pos[1] + 190)))
 
-    # frost: glow tenue + blur del fondo
-    parts.append(tool_block(glow, "Glow", {
-        "Blend": 0.2, "Glow": 0.197,
-    }, conns={"Input": (name + "Backdrop", "Output")},
-        pos=(pos[0] - 440, pos[1])))
-    parts.append(tool_block(blur, "Blur", {
-        "XBlurSize": frost_px,
-    }, conns={"Input": (glow, "Output")},
-        pos=(pos[0] - 360, pos[1])))
-
-    # lente: la forma de la capa, encogida un pelo
-    mask_kind = "EllipseMask" if is_ellipse else "RectangleMask"
-    mask_vals = {"Center": (cx, cy), "Width": w, "Height": h, "Angle": angle,
-                 "MaskWidth": int(round(fw)), "MaskHeight": int(round(fh)),
-                 "PixelAspect": (1, 1), "UseFrameFormatSettings": 1,
-                 "ClippingMode": "None"}
-    if not is_ellipse:
-        mask_vals["CornerRadius"] = round(cr, 4)
-    parts.append(tool_block(lens, mask_kind, mask_vals, pos=(pos[0] - 420, pos[1] + 90)))
-    parts.append(tool_block(erode, "ErodeDilate", {
-        "XAmount": -0.03, "Filter": 3,
-    }, conns={"Input": (lens, "Mask")}, pos=(pos[0] - 340, pos[1] + 90)))
-
-    # refracción del frost dentro de la lente
-    # FigCraft: depth 100 y refraction 0.8 reproducen la receta histórica
-    # (Offset -0.78, RefractionStrength -1.5, Spread 0.85).
-    parts.append(tool_block(disp, "Displace", {
+    # Refracción: el mismo campo que alimenta al Displace es la máscara inset;
+    # su Center es el de la lente (en la receta va por Expression).
+    parts.append(tool_block(name + "Displace", "Displace", {
+        "Center": (geo["cx"], geo["cy"]),
         "Offset": -round(0.0078 * depth, 4),
-        "RefractionStrength": -round(1.875 * refr, 4),
+        "RefractionStrength": round(0.875 * refr, 4),
         "Spread": round(3.0 * splay, 4),
-    }, conns={"Input": (blur, "Output"), "Foreground": (erode, "Output")},
+    }, conns={"Input": (src, "Output"), "Foreground": (inset, "Mask")},
         pos=(pos[0] - 260, pos[1])))
 
-    # El ángulo de luz mueve las medialunas especulares; la intensidad define
-    # su alfa (0.8 = la receta anterior: 0.5 y 1.0).
+    # Brillo de borde especular: anillo (máscara hueca) movido por el ángulo
+    # de luz; la intensidad define su alfa (0.8 -> 0.5, la receta anterior).
     lrad = math.radians(light_a)
     lx = round(0.02 * math.cos(lrad), 4)
     ly = round(0.02 * math.sin(lrad), 4)
-    rim_a1 = round(min(max(0.625 * light_i, 0.0), 1.0), 4)
-    rim_a2 = round(min(max(1.25 * light_i, 0.0), 1.0), 4)
-
-    # medialunas de brillo: dos BitmapMask en Subtract + Background blanco
-    parts.append(tool_block(r1a, "BitmapMask", {
-        "SoftEdge": 0.2, "Center": (round(0.5 + lx, 4), round(0.447 + ly, 4)),
-    }, conns={"Image": (lens, "Mask")}, pos=(pos[0] - 420, pos[1] - 90)))
-    parts.append(tool_block(r1b, "BitmapMask", {
-        "PaintMode": lua_q("Subtract"),
-        "Center": (round(0.5 + lx, 4), round(0.528 + ly, 4)), "Low": 0.406,
-    }, conns={"Image": (r1a, "Mask"), "EffectMask": (r1a, "Mask")},
-        pos=(pos[0] - 340, pos[1] - 90)))
-    parts.append(tool_block(r1, "Background", {
+    rim_a = round(min(max(0.625 * light_i, 0.0), 1.0), 4)
+    ring_vals = _lens_vals(geo, fw, fh)
+    ring_vals["Solid"] = 0
+    ring_vals["BorderWidth"] = 0.003
+    ring_vals["Center"] = (round(geo["cx"] + lx, 4), round(geo["cy"] + ly, 4))
+    parts.append(tool_block(name + "RimRing", geo["kind"], ring_vals,
+                            pos=(pos[0] - 340, pos[1] - 110)))
+    parts.append(tool_block(name + "Rim", "Background", {
         "Width": int(round(fw)), "Height": int(round(fh)),
         "UseFrameFormatSettings": 0,
         "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
-        "TopLeftAlpha": rim_a1,
-    }, conns={"EffectMask": (r1b, "Mask")}, pos=(pos[0] - 260, pos[1] - 90)))
-    parts.append(tool_block(r2a, "BitmapMask", {
-        "Center": (round(0.5 - lx, 4), round(0.438 - ly, 4)),
-    }, conns={"Image": (erode, "Output")}, pos=(pos[0] - 260, pos[1] - 170)))
-    parts.append(tool_block(r2b, "BitmapMask", {
-        "PaintMode": lua_q("Subtract"),
-        "Center": (round(0.5 - lx, 4), round(0.438 - ly, 4)),
-    }, conns={"Image": (r2a, "Mask"), "EffectMask": (r2a, "Mask")},
-        pos=(pos[0] - 180, pos[1] - 170)))
-    parts.append(tool_block(r2, "Background", {
-        "Width": int(round(fw)), "Height": int(round(fh)),
-        "UseFrameFormatSettings": 0,
-        "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
-        "TopLeftAlpha": tint,
-    }, conns={"EffectMask": (r2b, "Mask")}, pos=(pos[0] - 100, pos[1] - 170)))
+        "TopLeftAlpha": rim_a,
+    }, conns={"EffectMask": (name + "RimRing", "Mask")},
+        pos=(pos[0] - 260, pos[1] - 110)))
 
-    # ensamble: fondo + brillos, y la refracción recortada a la lente
-    parts.append(tool_block(m1, "Merge", {
+    # Composición: fondo + brillo, y la refracción recortada por la lente.
+    parts.append(tool_block(name + "GlassA", "Merge", {
         "Blend": 1.0,
     }, conns={"Background": (name + "Backdrop", "Output"),
-              "Foreground": (r1, "Output")}, pos=(pos[0] - 180, pos[1] - 60)))
-    parts.append(tool_block(m2, "Merge", {
-        "Blend": 0.5,
-    }, conns={"Background": (m1, "Output"), "Foreground": (r2, "Output")},
-        pos=(pos[0] - 100, pos[1] - 60)))
+              "Foreground": (name + "Rim", "Output")},
+        pos=(pos[0] - 180, pos[1] - 50)))
     parts.append(tool_block(name, "Merge", {
         "Blend": 1.0,
-    }, conns={"Background": (m2, "Output"), "Foreground": (disp, "Output"),
-              "EffectMask": (erode, "Mask")}, pos=(pos[0], pos[1])))
+    }, conns={"Background": (name + "GlassA", "Output"),
+              "Foreground": (name + "Displace", "Output"),
+              "EffectMask": (lens, "Mask")}, pos=(pos[0], pos[1])))
 
+    return "\n".join(parts)
+
+
+def glass_shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
+    """Sombra paralela de la receta: silueta invertida + DropShadow + Merge.
+
+    Igual que en `Liquid_Glass_Simple.comp`, la sombra no se aplica a la capa
+    sino a un `Background` blanco enmascarado por la lente invertida; el
+    `Merge` que la compone lleva esa misma máscara invertida como `EffectMask`.
+    """
+    geo = _glass_geometry(lay, fw, fh)
+    inv = name + "LensInverted"
+    src = name + "ShadowSrc"
+    parts = [
+        tool_block(inv, geo["kind"], _lens_vals(geo, fw, fh, invert=True),
+                   pos=(pos[0] + 120, pos[1] - 140)),
+        tool_block(src, "Background", {
+            "Width": int(round(fw)), "Height": int(round(fh)),
+            "UseFrameFormatSettings": 0,
+            "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
+            "ApplyMaskInverted": 1,
+        }, conns={"EffectMask": (inv, "Mask")},
+            pos=(pos[0] + 210, pos[1] - 140)),
+        shadow_block(lay, fw, fh, src, eff, pos=(pos[0] + 300, pos[1] - 140),
+                     node=name + "Shadow", source=src),
+        tool_block(name + "ShadowMerge", "Merge", {
+            "Blend": 1.0,
+        }, conns={"Background": (name, "Output"),
+                  "Foreground": (name + "Shadow", "Output"),
+                  "EffectMask": (inv, "Mask")}, pos=(pos[0] + 390, pos[1])),
+    ]
     return "\n".join(parts)
 
 
@@ -1129,7 +1156,8 @@ def _shadow_rgba(c):
     return (0.0, 0.0, 0.0, 0.5)
 
 
-def shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
+def shadow_block(lay, fw, fh, name, eff, pos=(0, 0),
+                 node=None, source=None):
     """DropShadow de ResolveFX sobre el nodo de la capa.
 
     Clase e inputs tomados de un comp real de Resolve 21: la imagen entra por
@@ -1161,9 +1189,9 @@ def shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
         "shadowColorGreen": round(g, 4),
         "shadowColorBlue": round(b, 4),
     })
-    return tool_block(name + "Shadow",
+    return tool_block(node or (name + "Shadow"),
                       "ofx.com.blackmagicdesign.resolvefx.DropShadow", vals,
-                      conns={"Source": (name, "Output")}, pos=pos)
+                      conns={"Source": (source or name, "Output")}, pos=pos)
 
 
 def _camel(s):
@@ -1292,9 +1320,15 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
         out_src = name
         sh = shadow_effect(lay)
         if sh:
-            tools.append(shadow_block(lay, fw, fh, name, sh,
-                                      pos=(pos[0] + 60, pos[1] + 60)))
-            out_src = name + "Shadow"
+            if lay.get("glass"):
+                # receta Liquid Glass: silueta invertida + DropShadow + Merge
+                tools.append(glass_shadow_block(lay, fw, fh, name, sh,
+                                                pos=(pos[0] + 60, pos[1] + 60)))
+                out_src = name + "ShadowMerge"
+            else:
+                tools.append(shadow_block(lay, fw, fh, name, sh,
+                                          pos=(pos[0] + 60, pos[1] + 60)))
+                out_src = name + "Shadow"
 
         preset = effect_of(lay)
         if preset:
