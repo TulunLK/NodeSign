@@ -102,7 +102,40 @@ Cualquier máscara (`RectangleMask`, `EllipseMask`, `TriangleMask`,
 siempre es `Mask`. Una máscara también se puede usar como imagen en un `Merge`
 si se conecta por `Output` de otro nodo que la convierta (p. ej. `BitmapMask`).
 
+## Instancias — `SourceOp` en la raíz del nodo
+
+Una **instancia** reutiliza otro nodo (una máscara, un texto, cualquier tool) sin
+duplicar su geometría: el nodo instanciado sigue en vivo los cambios del maestro.
+En Lua se guarda con la **clase original** y `SourceOp` fuera de `Inputs`, y solo
+lleva dentro los parámetros *deinstanciados* que difieren:
+
+```lua
+InstanciaLente = RectangleMask {
+    SourceOp = "Lente",
+    Inputs = {
+        SoftEdge = Input { Value = 0.0079, },
+        BorderWidth = Input { Value = -0.013, },
+    },
+    ViewInfo = OperatorInfo { Pos = { -165, -412.5 } },
+},
+```
+
+Reglas verificadas en `Liquid_Glass_Simple.comp`:
+
+- La clase **no cambia** (`Instance_Rectangle1 = RectangleMask { ... }`,
+  `Instance_Text1 = TextPlus { ... }`); el prefijo `Instance_` es solo el nombre
+  del nodo.
+- `Center`, `Width`, `Height`, `CornerRadius`, `Angle` y el resto que no se
+  escribe quedan vinculados al maestro: mover o escalar `Lente` mueve todas sus
+  instancias.
+- Solo se escriben los parámetros que deben diferir (`SoftEdge`, `BorderWidth`,
+  `Invert`). Para que un control deje de seguir al maestro hay que incluirlo
+  vacío (`Invert = Input { },`) o con su valor propio.
+- Para leer una propiedad de la instancia desde otro nodo se usa
+  `Expression`, p. ej. `Center = Input { Value = {...}, Expression = "InstanciaLente.Center", }`.
+
 ## Combinación de los tres patrones
+
 
 El patrón típico de NodeSign es: máscara → `EffectMask` de un `Background`
 (regla 3), un efecto en serie sobre el texto (regla 1) y un `Merge` final

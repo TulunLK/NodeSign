@@ -45,6 +45,14 @@ ELLIPSE = {
 }
 
 
+FONDO = {
+    "id": 72, "name": "Fondo", "type": "RECTANGLE",
+    "absoluteBounds": {"x": 0, "y": 0, "width": 1080, "height": 1920},
+    "width": 1080, "height": 1920, "opacity": 1, "visible": True,
+    "fills": [{"type": "solid", "color": "#203040", "visible": True}],
+    "strokes": None, "effects": [],
+}
+
 class FakeMCP:
     """MCP mínimo con la forma real de FigCraft 0.20."""
 
@@ -109,12 +117,13 @@ class GlassShadowTest(unittest.TestCase):
         self.assertIn("= PipeRouter", text)
         self.assertIn("EllipseLens = EllipseMask", text)
         # lente inset de la receta (SoftEdge + borde negativo)
-        self.assertIn("EllipseLensInset = EllipseMask", text)
+        self.assertIn("Instance_EllipseLens = EllipseMask", text)
+        self.assertIn('SourceOp = "EllipseLens",', text)
         self.assertIn("SoftEdge = Input { Value = 0.0079 },", text)
         self.assertIn("BorderWidth = Input { Value = -0.015", text)
         self.assertIn("= Displace", text)
         # sombra por silueta invertida (receta Liquid Glass)
-        self.assertIn("EllipseLensInverted = EllipseMask", text)
+        self.assertIn("Instance_EllipseLensInverted = EllipseMask", text)
         self.assertIn("Invert = Input { Value = 1 },", text)
         self.assertIn("EllipseShadowSrc = Background", text)
         self.assertIn("ApplyMaskInverted = Input { Value = 1 },", text)
@@ -124,6 +133,18 @@ class GlassShadowTest(unittest.TestCase):
         # [4, 4] -> 45 grados y distancia 5.6569 / 1080
         self.assertIn("shadowAngle = Input { Value = 45.0 },", text)
         self.assertIn("ShadowDistance = Input { Value = 0.005238 },", text)
+
+    def test_backdrop_se_conecta_a_la_capa_de_abajo(self):
+        fake = FakeMCP(FRAME, [FONDO, ELLIPSE])
+        man, _warn = build_manifest(fake, "/tmp/x.figcraft", FRAME, self.tmp)
+        comp = generate_comp(man, self.tmp, log=lambda *_a: None)
+        with open(comp, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("Fondo = Background", text)
+        i = text.index("EllipseBackdrop = PipeRouter")
+        block = text[i:i + 300]
+        self.assertIn('Input = Input { SourceOp = "Fondo", '
+                      'Source = "Output" }', block)
 
     def test_convert_completo_sin_attributeerror(self):
         frame = {"id": 70, "name": "Fuente 2",

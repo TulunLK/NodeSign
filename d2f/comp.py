@@ -103,13 +103,18 @@ def node_name(name, used=None):
     return n
 
 
-def tool_block(name, kind, values=None, conns=None, pos=(0, 0)):
+def tool_block(name, kind, values=None, conns=None, pos=(0, 0), expr=None,
+               view="OperatorInfo"):
     lines = ["\t\t%s = %s {" % (name, kind), "\t\t\tCtrlWZoom = false,", "\t\t\tInputs = {"]
+    expr = expr or {}
     for k, v in (values or {}).items():
         if v is None:
             continue
         if k == "Center":
-            lines.append("\t\t\t\tCenter = Input { Value = { %s, %s } }," % (v[0], v[1]))
+            e = expr.get(k)
+            lines.append("\t\t\t\tCenter = Input { Value = { %s, %s }%s }," % (
+                v[0], v[1],
+                ', Expression = %s' % lua_q(e) if e else ""))
         elif k == "PixelAspect":
             lines.append("\t\t\t\tPixelAspect = Input { Value = { 1, 1 }, },")
         elif k == "ClippingMode":
@@ -119,6 +124,33 @@ def tool_block(name, kind, values=None, conns=None, pos=(0, 0)):
     for k, (src, out) in (conns or {}).items():
         lines.append("\t\t\t\t%s = Input { SourceOp = %s, Source = %s },"
                      % (k, lua_q(src), lua_q(out)))
+    lines.append("\t\t\t},")
+    lines.append("\t\t\tViewInfo = %s { Pos = { %s, %s } }," % (
+        view, pos[0], pos[1]))
+    lines.append("\t\t},")
+    return "\n".join(lines)
+
+
+def instance_block(name, kind, source, values=None, pos=(0, 0)):
+    """Instancia de un nodo existente (`Nombre = Tipo { SourceOp = ... }`).
+
+    Fusion guarda las instancias con la clase original y `SourceOp` apuntando
+    al nodo maestro; en `Inputs` solo aparecen los parámetros deinstanciados
+    que difieren (p. ej. `SoftEdge`, `BorderWidth` o `Invert`). El resto
+    (Center, Width, Height, CornerRadius, Angle) sigue al maestro en vivo.
+    Sintaxis verificada en `Liquid_Glass_Simple.comp` (`Instance_Rectangle1`).
+    """
+    lines = ["\t\t%s = %s {" % (name, kind),
+             "\t\t\tSourceOp = %s," % lua_q(source),
+             "\t\t\tInputs = {"]
+    for k, v in (values or {}).items():
+        if v is None:
+            continue
+        if k == "Center":
+            lines.append("\t\t\t\tCenter = Input { Value = { %s, %s } },"
+                         % (v[0], v[1]))
+        else:
+            lines.append("\t\t\t\t%s = Input { Value = %s }," % (k, v))
     lines.append("\t\t\t},")
     lines.append("\t\t\tViewInfo = OperatorInfo { Pos = { %s, %s } }," % pos)
     lines.append("\t\t},")
@@ -471,7 +503,7 @@ def _glass_geometry(lay, fw, fh):
     }
 
 
-def _lens_vals(geo, fw, fh, inset=False, invert=False):
+def _lens_vals(geo, fw, fh):
     """Inputs de la máscara de la lente (contexto de buffer incluido)."""
     vals = {
         "Center": (geo["cx"], geo["cy"]),
@@ -482,17 +514,11 @@ def _lens_vals(geo, fw, fh, inset=False, invert=False):
     }
     if geo["corner"]:
         vals["CornerRadius"] = geo["corner"]
-    if invert:
-        vals["Invert"] = 1
-    if inset:
-        # Inset de la receta: borde negativo (encoge) + borde suave, escalado
-        # al tamaño de la lente (en la receta: -0.013 sobre una lente de 634 px).
-        vals["SoftEdge"] = 0.0079
-        vals["BorderWidth"] = -round(0.04 * geo["side"] / fw, 6)
     return vals
 
 
-def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
+def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0,
+                backdrop=None):
     """Vidrio "Liquid Glass" con la arquitectura de la receta real.
 
     Sigue `docs/fusion-nodes/recipes/liquid-glass.md`: la lente refracta el
@@ -501,9 +527,11 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     y se añade un brillo de borde especular. No hay Glow: solo un `Blur` si la
     escarcha (`frost`) es mayor que cero.
 
-    `<name>Backdrop` (PipeRouter) es la entrada con lo que queda detrás; el
-    resultado final se llama `name`, así los efectos aguas abajo enganchan
-    igual que en el resto de capas.
+    `<name>Backdrop` (PipeRouter) es la entrada con lo que queda detrás; con
+    `backdrop=(nodo, "Output")` se conecta al árbol acumulado de las capas
+    inferiores para que la lente refracte contenido real. El resultado final se
+    llama `name`, así los efectos aguas abajo enganchan igual que en el resto
+    de capas.
     """
     g = lay.get("glass") or {}
     refr = float(g.get("refraction") if g.get("refraction") is not None else 0.8)
@@ -524,10 +552,11 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
 
     geo = _glass_geometry(lay, fw, fh)
     lens = name + "Lens"
-    inset = name + "LensInset"
+    inset = "Instance_" + name + "Lens"
 
     parts = [tool_block(name + "Backdrop", "PipeRouter",
-                        pos=(pos[0] - 560, pos[1]))]
+                        conns={"Input": backdrop} if backdrop else None,
+                        pos=(pos[0] - 560, pos[1]), view="PipeRouterInfo")]
     src = name + "Backdrop"
     if frost_px > 0:
         parts.append(tool_block(name + "Frost", "Blur", {
@@ -535,22 +564,25 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
         }, conns={"Input": (src, "Output")}, pos=(pos[0] - 480, pos[1])))
         src = name + "Frost"
 
-    # lente y su copia inset (SoftEdge + BorderWidth negativo)
+    # lente maestra + copia inset instanciada (solo SoftEdge/BorderWidth se
+    # deinstancian: Center, Width, Height, CornerRadius y Angle la siguen).
     parts.append(tool_block(lens, geo["kind"], _lens_vals(geo, fw, fh),
                             pos=(pos[0] - 420, pos[1] + 90)))
-    parts.append(tool_block(inset, geo["kind"],
-                            _lens_vals(geo, fw, fh, inset=True),
-                            pos=(pos[0] - 420, pos[1] + 190)))
+    parts.append(instance_block(inset, geo["kind"], lens, {
+        "SoftEdge": 0.0079,
+        "BorderWidth": -round(0.04 * geo["side"] / fw, 6),
+    }, pos=(pos[0] - 420, pos[1] + 190)))
 
     # Refracción: el mismo campo que alimenta al Displace es la máscara inset;
-    # su Center es el de la lente (en la receta va por Expression).
+    # su Center sigue a la lente maestra por Expression (como en la receta).
     parts.append(tool_block(name + "Displace", "Displace", {
         "Center": (geo["cx"], geo["cy"]),
         "Offset": -round(0.0078 * depth, 4),
         "RefractionStrength": round(0.875 * refr, 4),
         "Spread": round(3.0 * splay, 4),
     }, conns={"Input": (src, "Output"), "Foreground": (inset, "Mask")},
-        pos=(pos[0] - 260, pos[1])))
+        pos=(pos[0] - 260, pos[1]),
+        expr={"Center": "%s.Center" % lens}))
 
     # Brillo de borde especular: anillo (máscara hueca) movido por el ángulo
     # de luz; la intensidad define su alfa (0.8 -> 0.5, la receta anterior).
@@ -595,11 +627,12 @@ def glass_shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
     `Merge` que la compone lleva esa misma máscara invertida como `EffectMask`.
     """
     geo = _glass_geometry(lay, fw, fh)
-    inv = name + "LensInverted"
+    inv = "Instance_" + name + "LensInverted"
     src = name + "ShadowSrc"
     parts = [
-        tool_block(inv, geo["kind"], _lens_vals(geo, fw, fh, invert=True),
-                   pos=(pos[0] + 120, pos[1] - 140)),
+        instance_block(inv, geo["kind"], name + "Lens", {
+            "Invert": 1,
+        }, pos=(pos[0] + 120, pos[1] - 140)),
         tool_block(src, "Background", {
             "Width": int(round(fw)), "Height": int(round(fh)),
             "UseFrameFormatSettings": 0,
@@ -1239,6 +1272,7 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
 
     tools, used, created = [], set(), []
     warned, unknown = set(), set()
+    prev_out = None
 
     json_file, json_ref, json_tool, links = None, None, None, {}
     if use_vonk:
@@ -1287,8 +1321,9 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
         elif lay.get("glass"):
             # sin desenfoque por defecto: el vidrio es refracción, no frost
             radius = float((lay.get("glass") or {}).get("blur") or 0.0)
-            tools.append(glass_block(lay, fw, fh, name, pos=pos,
-                                     radius_px=radius))
+            tools.append(glass_block(
+                lay, fw, fh, name, pos=pos, radius_px=radius,
+                backdrop=(prev_out, "Output") if prev_out else None))
             created.append(name)
         else:
             png = os.path.join(outdir, lay["png"])
@@ -1348,6 +1383,9 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
                 t = str(e.get("type") or "").lower()
                 if not any(n in t for n, _p in AUTO_EFFECTS):
                     unknown.add(t)
+
+        # lo último emitido es el "fondo acumulado" que verá la próxima capa
+        prev_out = out_src
 
     if unknown:
         log("  aviso: efectos sin preset para %s; si vienen de Reactor/"

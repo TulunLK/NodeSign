@@ -51,9 +51,9 @@ arquitectura que emite `d2f/comp.py::glass_block` para las capas con efecto
 | Receta | NodeSign | Nota |
 | --- | --- | --- |
 | `Text1` / `Instance_Text1` (contenido) | `<capa>Backdrop` (`PipeRouter`) | la entrada es lo que queda detrás del vidrio |
-| `Rectangle1` / instancias | `<capa>Lens` y `<capa>LensInset` | dos máscaras nativas con la geometría de la capa (`EllipseMask`, `RectangleMask` o `PolylineMask` no se usa: el vidrio hoy es rectángulo/elipse) |
+| `Rectangle1` / instancias | `<capa>Lens` (`Rectángulo`/`EllipseMask` maestra) e `Instance_<capa>Lens` (`SoftEdge`/`BorderWidth` deinstanciados) | las secundarias son instancias reales, así siguen a la lente al moverla |
 | `SoftEdge 0.0079` / `BorderWidth -0.013` | `SoftEdge = 0.0079`, `BorderWidth = -0.04 · lado_menor / frame_w` | el inset se escala al tamaño de la lente |
-| `Displace1` | `<capa>Displace` | `Center` = centro de la lente (valor, no `Expression`), `Input ← Backdrop`, `Foreground ← LensInset.Mask` |
+| `Displace1` | `<capa>Displace` | `Center` con `Expression = "<capa>Lens.Center"`, `Input ← <capa>Backdrop`, `Foreground ← Instance_<capa>Lens.Mask` |
 | `RefractionStrength 0.7` | `0.875 · refraction` | FigCraft 0.8 → 0.7 |
 | `Spread 1` | `3 · splay` | 0.28 → 0.84 |
 | — (default) | `Offset = -0.0078 · depth` | control de profundidad de FigCraft |
@@ -64,6 +64,30 @@ arquitectura que emite `d2f/comp.py::glass_block` para las capas con efecto
 
 `dispersion` se lee pero no se emite: `Displace` no tiene un control equivalente
 en esta receta.
+
+### Instancias de la lente
+
+La copia inset y la máscara invertida de la sombra **no son máscaras nuevas**:
+son instancias (`SourceOp`) de `<capa>Lens`, así que si movés o escalás la
+lente maestra en el Flow, todas siguen en vivo:
+
+```lua
+EllipseLens = EllipseMask { Inputs = { Center = ..., Width = ..., ... } },
+Instance_EllipseLens = EllipseMask {
+    SourceOp = "EllipseLens",
+    Inputs = {
+        SoftEdge = Input { Value = 0.0079, },
+        BorderWidth = Input { Value = -0.015, },
+    },
+},
+Instance_EllipseLensInverted = EllipseMask {
+    SourceOp = "EllipseLens",
+    Inputs = { Invert = Input { Value = 1, }, },
+},
+```
+
+Y el `Displace` toma el centro de la maestra por expresión:
+`Center = Input { Value = {...}, Expression = "EllipseLens.Center", }`.
 
 ## Errores comunes
 

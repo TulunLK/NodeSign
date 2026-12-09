@@ -90,7 +90,7 @@ class CompTest(unittest.TestCase):
         self.assertIn("PanelBackdrop = PipeRouter", text)
         self.assertIn("PanelFrost = Blur", text)
         self.assertIn("PanelLens = RectangleMask", text)
-        self.assertIn("PanelLensInset = RectangleMask", text)
+        self.assertIn("Instance_PanelLens = RectangleMask", text)
         self.assertIn("PanelDisplace = Displace", text)
         self.assertIn("PanelRimRing = RectangleMask", text)
         self.assertIn("Panel = Merge", text)
