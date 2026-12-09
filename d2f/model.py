@@ -50,12 +50,19 @@ def subtree_has_text(node):
 
 
 def visible_fills(node):
-    return [f for f in (node.get("fills") or []) if f.get("visible", True)]
+    return [f for f in (node.get("fills") or [])
+            if isinstance(f, dict) and f.get("visible", True)]
+
+
+def _visible_effects(node):
+    """Efectos visibles de la capa, ignorando entradas que no sean dicts."""
+    return [e for e in (node.get("effects") or [])
+            if isinstance(e, dict) and e.get("visible", True)]
 
 
 def glass_effect(node):
-    for e in node.get("effects") or []:
-        if e.get("visible", True) and e.get("type") in ("backgroundBlur", "glass"):
+    for e in _visible_effects(node):
+        if e.get("type") in ("backgroundBlur", "glass"):
             return e
     return None
 
@@ -142,6 +149,8 @@ def _gradient_stops(fill):
         op = 1.0
     stops = []
     for st in fill.get("stops") or fill.get("gradientStops") or []:
+        if not isinstance(st, dict):
+            continue
         col = _rgba(st.get("color"))
         col[3] = round(min(max(col[3] * op, 0.0), 1.0), 4)
         stops.append({"position": round(_num(st.get("position"), 0.0), 4),
@@ -248,6 +257,8 @@ def _hex(color, default="#FFFFFF"):
 def _color_at(fills):
     """El color del primer fill sólido visible, como #RRGGBB@NN%."""
     for f in fills:
+        if not isinstance(f, dict):
+            continue
         if f.get("type") == "solid":
             opacity = f.get("opacity", 1)
             return "%s@%d%%" % (_hex(f.get("color")), round(float(opacity) * 100))
@@ -275,6 +286,8 @@ def _line_height(node):
 def _stroke_entry(node):
     """{color, width} del primer trazo sólido visible, o None."""
     for st in node.get("strokes") or []:
+        if not isinstance(st, dict):
+            continue
         if st.get("visible") is False or st.get("type") != "solid":
             continue
         width = _num(node.get("strokeWeight"), 0.0) or 0.0
@@ -384,6 +397,8 @@ def export_glass(m, node, dest, mask_dest, scale):
     color = "#FFFFFF"
     opacity = 0.15
     for f in fills:
+        if not isinstance(f, dict):
+            continue
         if f.get("type") == "solid":
             color = _hex(f.get("color"))
             opacity = float(f.get("opacity", 1))

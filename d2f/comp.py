@@ -1076,6 +1076,8 @@ SHADOW_DEFAULTS = {
 def shadow_effect(lay):
     """Primer efecto de sombra visible de la capa, o None."""
     for e in lay.get("effects") or []:
+        if not isinstance(e, dict):
+            continue
         if "shadow" in str(e.get("type") or "").lower() and e.get("visible", True):
             return e
     return None
@@ -1105,6 +1107,11 @@ def shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
     frame y el angulo en grados (0 = derecha, sentido antihorario).
     """
     off = eff.get("offset") or {}
+    if isinstance(off, (list, tuple)):
+        # FigCraft 0.20 entrega el desplazamiento como [x, y]
+        off = {"x": off[0] if off else 0, "y": off[1] if len(off) > 1 else 0}
+    if not isinstance(off, dict):
+        off = {}
     dx = float(eff.get("offsetX", off.get("x", 0)) or 0)
     dy = float(eff.get("offsetY", off.get("y", 0)) or 0)
     blur = float(eff.get("blur") or eff.get("radius") or 0)
@@ -1164,6 +1171,8 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
         if effect != "auto":
             return effect
         for e in lay.get("effects") or []:
+            if not isinstance(e, dict):
+                continue
             t = str(e.get("type") or "").lower()
             for needle, preset in AUTO_EFFECTS:
                 if needle in t:
@@ -1270,6 +1279,8 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
                 tools.append(macro)
         elif effect == "auto":
             for e in lay.get("effects") or []:
+                if not isinstance(e, dict):
+                    continue
                 t = str(e.get("type") or "").lower()
                 if not any(n in t for n, _p in AUTO_EFFECTS):
                     unknown.add(t)
