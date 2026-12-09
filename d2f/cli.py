@@ -172,6 +172,34 @@ def convert(src, frame=None, page=None, out=None, scale=1.0,
         }
 
 
+def convert_selected(src, frames=None, skipped=None, out=None, scale=1.0,
+                     make_comp=True, make_kit=True, log=None,
+                     text_anim="none", effect="none", effect_params=None,
+                     link_text=False):
+    """Convierte sólo los frames indicados y reporta los omitidos.
+
+    La UI lo usa cuando hay frames con fuentes sin calibrar: se exportan los
+    listos y los demás quedan en `skipped_frames` en vez de generar comps con
+    tipografías descalibradas.
+    """
+    log = log or (lambda m: None)
+    res = [convert(src, f, None, out, scale, make_comp, make_kit, log,
+                   text_anim, effect, effect_params, link_text)
+           for f in frames or []]
+    return {
+        "ok": True, "frames": res,
+        "frame": res[0]["frame"] if res else None,
+        "outdir": os.path.dirname(res[0]["outdir"]) if res else (out or ""),
+        "layers": sum(r.get("layers", 0) for r in res),
+        "text_layers": sum(r.get("text_layers", 0) for r in res),
+        "glass_layers": sum(r.get("glass_layers", 0) for r in res),
+        "shape_layers": sum(r.get("shape_layers", 0) for r in res),
+        "skipped_frames": list(skipped or []),
+        "src": src, "uncalibrated_fonts": [], "auto_fonts": [],
+        "comp": None, "kit": [], "warnings": [],
+    }
+
+
 def _auto_fonts(manifest):
     try:
         from .calib import auto_fonts

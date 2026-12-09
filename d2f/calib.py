@@ -760,6 +760,93 @@ def action_groups(groups):
     return [g for g in groups or [] if frame_needs_action(g)]
 
 
+def _frame_counts(manifest):
+    """Conteo de capas visibles por categoría dentro de un frame."""
+    counts = {"shape": 0, "text": 0, "image": 0, "glass": 0}
+    for lay in (manifest or {}).get("layers") or []:
+        if lay.get("visible") is False:
+            continue
+        if lay.get("text"):
+            counts["text"] += 1
+        elif lay.get("shape"):
+            counts["shape"] += 1
+        elif lay.get("glass"):
+            counts["glass"] += 1
+        elif lay.get("png"):
+            counts["image"] += 1
+    counts["total"] = sum(counts[k] for k in ("shape", "text", "image",
+                                              "glass"))
+    return counts
+
+
+def design_summary(manifests):
+    """Totales del documento y desglose por frame.
+
+    Devuelve `{shapes, texts, fonts, images, glass, frames, text}`; `text` es
+    la etiqueta compacta que se muestra bajo la ruta del archivo:
+    `Diseño analizado (6 forma(s), 36 texto(s), 18 fuente(s)): Fuente 1: …`.
+    """
+    tot = {"shape": 0, "text": 0, "image": 0, "glass": 0}
+    frames, pairs = [], []
+    for man in manifests or []:
+        man = man or {}
+        name = (man.get("frame") or {}).get("name") or "Frame"
+        c = _frame_counts(man)
+        for k in tot:
+            tot[k] += c[k]
+        frames.append(dict(c, name=name))
+        for lay in man.get("layers") or []:
+            if lay.get("visible") is False:
+                continue
+            t = lay.get("text") or {}
+            fam = (t.get("font_family") or "").strip()
+            if not fam:
+                continue
+            fam, style = fonts.split_width(
+                fam, (t.get("font_style") or "").strip())
+            par = (fam.casefold(), style.casefold())
+            if par not in pairs:
+                pairs.append(par)
+    parts = []
+    for fr in frames:
+        bits = []
+        for key, label in (("shape", "forma(s)"), ("text", "texto(s)"),
+                           ("image", "imagen(es)"), ("glass", "vidrio")):
+            if fr[key]:
+                bits.append("%d %s" % (fr[key], label))
+        parts.append("%s: %s" % (fr["name"], ", ".join(bits) or "0 capas"))
+    text = "Diseño analizado (%d forma(s), %d texto(s), %d fuente(s))" % (
+        tot["shape"], tot["text"], len(pairs))
+    if parts:
+        text += ": " + " · ".join(parts)
+    return {"shapes": tot["shape"], "texts": tot["text"], "fonts": len(pairs),
+            "images": tot["image"], "glass": tot["glass"], "frames": frames,
+            "text": text}
+
+
+def design_summary_text(manifests):
+    """Atajo de `design_summary(...)["text"]` para la UI y los tests."""
+    return design_summary(manifests)["text"]
+
+
+def conversion_plan(manifests):
+    """Separa los frames convertibles de los que tienen fuentes pendientes.
+
+    Un frame sin capas de texto (sólo formas, imágenes o vidrio) siempre está
+    listo; uno con textos sólo si todas sus fuentes están calibradas en la
+    orientación del frame.
+    """
+    ready, skipped = [], []
+    for man in manifests or []:
+        man = man or {}
+        name = (man.get("frame") or {}).get("name") or "Frame"
+        if frame_needs_calibration(man):
+            skipped.append(name)
+        else:
+            ready.append(name)
+    return {"ready": ready, "skipped": skipped}
+
+
 def banner_state(status):
     """Resumen para el banner: visible si hay alguna fuente sin calibrar.
 

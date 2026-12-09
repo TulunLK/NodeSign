@@ -23,6 +23,7 @@ from pathlib import Path
 try:
     from . import __version__
     from .calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
+                        conversion_plan, design_summary_text,
                         source_label, auto_fonts,
                         calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                         design_rows, row_action_label, row_targets, save_fonts,
@@ -32,7 +33,7 @@ try:
     from .mcp import MCP
     from .model import export_layer
     from . import fontdb, fonts
-    from .cli import convert, effect_choices
+    from .cli import convert, convert_selected, effect_choices
     from .comp import available_presets
     from .settings import OUT_BASE
     from .update import check_status, restart, run_update
@@ -40,6 +41,7 @@ except ImportError:
     import d2f
     __version__ = d2f.__version__
     from d2f.calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
+                           conversion_plan, design_summary_text,
                            source_label, auto_fonts,
                            calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                            design_rows, row_action_label, row_targets, save_fonts,
@@ -49,7 +51,7 @@ except ImportError:
     from d2f.mcp import MCP
     from d2f.model import export_layer
     from d2f import fontdb, fonts
-    from d2f.cli import convert, effect_choices
+    from d2f.cli import convert, convert_selected, effect_choices
     from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
     from d2f.update import check_status, restart, run_update
@@ -677,22 +679,7 @@ class MainWindow(Adw.ApplicationWindow):
         manifests = manifests or []
         self._last_designs = manifests
         self._last_manifest = manifests[0] if manifests else None
-        fuentes = []
-        for man in manifests:
-          for lay in man.get("layers") or []:
-            t = lay.get("text") or {}
-            if t.get("font_family"):
-                par = (t["font_family"], t.get("font_style") or "Regular")
-                if par not in fuentes:
-                    fuentes.append(par)
-        self.design_hint.set_text(
-            "Diseño analizado: %d forma(s), %d texto(s), %d fuente(s) — "
-            "Calibrar fuente… ya trae sus datos" % (
-                sum(1 for man in manifests
-                    for l in man.get("layers") or [] if l.get("shape")),
-                sum(1 for man in manifests
-                    for l in man.get("layers") or [] if l.get("text")),
-                len(fuentes)))
+        self.design_hint.set_text(design_summary_text(manifests))
         self.update_font_banner(manifests)
         return False
 
@@ -919,6 +906,22 @@ class MainWindow(Adw.ApplicationWindow):
         vonk = self.vonk_check.get_active()
         out = self.out_entry.get_text().strip() or None
 
+        # Sin frame forzado en Opciones avanzadas: convertir sólo los frames
+        # con las fuentes calibradas y omitir los que tienen pendientes.
+        run_frames, skipped = None, []
+        designs = list(self._last_designs or [])
+        if not frame and designs:
+            plan = conversion_plan(designs)
+            if not plan["ready"]:
+                self.show_error(
+                    "Todas las fuentes del documento están sin calibrar.\n\n"
+                    "Calibrá las fuentes pendientes en «Calibrar fuente…» "
+                    "antes de convertir.\n\nPendientes:\n  "
+                    + "\n  ".join(plan["skipped"]))
+                return
+            if plan["skipped"]:
+                run_frames, skipped = plan["ready"], plan["skipped"]
+
         self.set_converting(True)
         self.output.set_visible(False)
 
@@ -926,6 +929,7 @@ class MainWindow(Adw.ApplicationWindow):
         thread = threading.Thread(
             target=self.run_conversion,
             args=(file_path, frame, scale, anim, out, effect, vonk),
+            kwargs={"frames": run_frames, "skipped": skipped},
             daemon=True
         )
         thread.start()
@@ -941,24 +945,34 @@ class MainWindow(Adw.ApplicationWindow):
             self.spinner.stop()
 
     def run_conversion(self, src, frame, scale, text_anim="none", out=None,
-                       effect="none", link_text=False):
+                       effect="none", link_text=False, frames=None,
+                       skipped=None):
         try:
-            # Llamar a la función convert directamente (misma que CLI)
-            result = convert(
-                src.rstrip("\r\n"),
-                frame,
-                None,  # page
-                out,   # out
-                scale,
-                True,  # make_comp
-                True,  # make_kit
-                log=lambda m: print(m, file=sys.stderr),
-                text_anim=text_anim,
-                effect=effect,
-                link_text=link_text,
-            )
+            clean = src.rstrip("\r\n")
+            if frames:
+                # sólo los frames listos: los omitidos se informan al final
+                result = convert_selected(
+                    clean, frames=frames, skipped=skipped, out=out,
+                    scale=scale, make_comp=True, make_kit=True,
+                    log=lambda m: print(m, file=sys.stderr),
+                    text_anim=text_anim, effect=effect, link_text=link_text)
+            else:
+                # Llamar a la función convert directamente (misma que CLI)
+                result = convert(
+                    clean,
+                    frame,
+                    None,  # page
+                    out,   # out
+                    scale,
+                    True,  # make_comp
+                    True,  # make_kit
+                    log=lambda m: print(m, file=sys.stderr),
+                    text_anim=text_anim,
+                    effect=effect,
+                    link_text=link_text,
+                )
 
-            result["src"] = src.rstrip("\r\n")
+            result["src"] = clean
             result["frame_name"] = frame
 
             # Agregar lista de capas
@@ -983,6 +997,7 @@ class MainWindow(Adw.ApplicationWindow):
         if frames and "manifest" not in result:
             result["manifest"] = frames[0].get("manifest")
         self.output.show_result(result)
+        self._conversion_summary(result)
         try:
             if frames:
                 mans = []
@@ -999,6 +1014,36 @@ class MainWindow(Adw.ApplicationWindow):
             self.update_font_banner(self._last_manifest)
         except Exception:
             pass
+
+    def _show_message(self, heading, body):
+        """Aviso modal simple (Adw.MessageDialog acepta present() sin padre)."""
+        dialog = Adw.MessageDialog(heading=heading, body=body)
+        dialog.add_response("ok", "OK")
+        dialog.set_default_response("ok")
+        dialog.set_close_response("ok")
+        dialog.present()
+
+    def _conversion_summary(self, result):
+        """Resumen de frames exportados y omitidos al terminar de convertir."""
+        frames = result.get("frames") or []
+        skipped = result.get("skipped_frames") or []
+        if len(frames) <= 1 and not skipped:
+            return
+        lines = []
+        if frames:
+            lines.append("Exportados en «Diseño Convertido»:")
+            for fr in frames:
+                name = ((fr.get("frame") or {}).get("name")
+                        or (fr.get("frame") or {}).get("id") or "Frame")
+                lines.append("  • %s" % name)
+        if skipped:
+            if lines:
+                lines.append("")
+            lines.append("Omitidos por fuentes sin calibrar: %s"
+                         % ", ".join(skipped))
+            lines.append("Calibrá esas fuentes en «Calibrar fuente…» y volvé "
+                         "a convertir para incluirlas.")
+        self._show_message("Conversión terminada", "\n".join(lines))
 
     def guide_expander(self):
         """Guía rápida, siempre a mano: no hay que recordar comandos."""
