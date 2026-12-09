@@ -100,11 +100,17 @@ Degradado = Background {
 
 - `GradientType` acepta `Linear`, `Radial`, `Angle` (angular) y `Diamond`;
   NodeSign mapea `GRADIENT_LINEAR→Linear`, `GRADIENT_RADIAL→Radial`,
-  `GRADIENT_ANGULAR→Angle` y `GRADIENT_DIAMOND→Diamond`.
-- `Start`/`End` salen de los `gradientHandlePositions` del diseño (0..1 del
-  bbox de la capa) transformados al frame completo, con
-  `y_fusion = 1 - y_diseño`; sin handles se usa `(cx, top) → (cx, bottom)`
-  para lineal y `(cx, cy) → (right, cy)` para radial.
+  `GRADIENT_ANGULAR→Angle` y `GRADIENT_DIAMOND→Diamond`. También acepta el
+  esquema de FigCraft, que normaliza el relleno a `type = "gradient"` con
+  `kind = "linear"|"radial"|"angular"|"diamond"`, `stops` y `from`/`to`.
+- `Start`/`End` salen de los handles del diseño (`gradientHandlePositions` o
+  `from`/`to`), expresados en 0..1 del bbox de la capa con Y hacia arriba.
+  El manifest guarda esos valores locales y `comp.py` los coloca sobre la
+  caja de la forma ya emitida (centrada en `Center`): `x = cx + (hx-0.5)·w`,
+  `y = cy + (hy-0.5)·h`. Sin handles se usa `(0.5, top) → (0.5, bottom)`
+  para lineal y `(0.5, 0.5) → (1, 0.5)` para radial.
+- Un relleno `gradient` sin paradas de color no se puede dibujar nativo: se
+  descarta y la capa cae a raster como cualquier otro relleno.
 - El alfa de cada parada ya incluye la opacidad del relleno.
 - Es una forma nativa: no hay `MediaIn`, `Loader` ni PNG intermedio; la
   silueta la sigue poniendo `RectangleMask`/`EllipseMask`/`PolylineMask`.
@@ -112,8 +118,9 @@ Degradado = Background {
   explícitos sigue siendo obligatorio (ver «Contexto de máscara»).
 
 NodeSign emite esta plantilla para formas geométricas con relleno degradado
-desde `d2f/model.py` (`gradient_type`, `gradient_stops`, `gradient_start`,
-`gradient_end`) y `d2f/comp.py` (`_gradient_lines`).
+desde `d2f/model.py` (`gradient_kind`, `gradient_fill`, `gradient_type`,
+`gradient_stops`, `gradient_start`, `gradient_end`) y `d2f/comp.py`
+(`_gradient_frame_points` / `_gradient_shape` / `_gradient_lines`).
 
 ## Contexto de máscara obligatorio
 

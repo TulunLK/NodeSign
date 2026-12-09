@@ -161,11 +161,9 @@ class ShapeDetectionTest(unittest.TestCase):
         self.assertEqual(g["gradient_type"], "Linear")
         self.assertEqual([s["position"] for s in g["gradient_stops"]],
                          [0.0, 1.0])
-        # handles (0,0)->(1,1) del bbox 300x200 en (810,440) pasados al frame
-        self.assertEqual(g["gradient_start"], [round(810 / FW, 6),
-                                               round(1 - 440 / FH, 6)])
-        self.assertEqual(g["gradient_end"], [round(1110 / FW, 6),
-                                             round(1 - 640 / FH, 6)])
+        # handles (0,0)->(1,1) respecto de la caja de la capa (Y arriba)
+        self.assertEqual(g["gradient_start"], [0.0, 1.0])
+        self.assertEqual(g["gradient_end"], [1.0, 0.0])
         self.assertFalse([e for e in mcp.exports
                           if e.get("format") == "png" and e.get("ids") != [1]])
 
@@ -180,11 +178,47 @@ class ShapeDetectionTest(unittest.TestCase):
         man, _, _ = self.build(node)
         g = man["layers"][0]["shape"]
         self.assertEqual(g["gradient_type"], "Radial")
-        cx = round((810 + 150) / FW, 6)
-        cy = round(1 - (440 + 100) / FH, 6)
-        self.assertEqual(g["gradient_start"], [cx, cy])
-        self.assertEqual(g["gradient_end"], [round(1110 / FW, 6), cy])
+        self.assertEqual(g["gradient_start"], [0.5, 0.5])
+        self.assertEqual(g["gradient_end"], [1.0, 0.5])
         # el alfa de las paradas se multiplica por la opacidad del relleno
+        self.assertEqual([s["color"][3] for s in g["gradient_stops"]],
+                         [0.5, 0.5])
+
+
+    def test_degradado_esquema_figcraft(self):
+        node = self.node(32, "RECTANGLE", 300, 200, 960, 540, cornerRadius=36)
+        node["fills"] = [{
+            "type": "gradient", "kind": "linear", "opacity": 1.0,
+            "from": [0.5, 0.0], "to": [0.5, 1.0],
+            "stops": [
+                {"position": 0.0, "color": {"r": 1.0, "g": 1.0,
+                                            "b": 0.0, "a": 1.0}},
+                {"position": 1.0, "color": {"r": 0.5, "g": 0.0,
+                                            "b": 1.0, "a": 1.0}}]}]
+        man, mcp, _ = self.build(node)
+        lay = man["layers"][0]
+        self.assertNotIn("png", lay)
+        g = lay["shape"]
+        self.assertEqual(g["gradient_type"], "Linear")
+        self.assertEqual([s["position"] for s in g["gradient_stops"]],
+                         [0.0, 1.0])
+        self.assertEqual(g["gradient_start"], [0.5, 1.0])
+        self.assertEqual(g["gradient_end"], [0.5, 0.0])
+        # el color de respaldo de la forma sale de la primera parada
+        self.assertEqual(g["color"], "#FFFF00@100%")
+
+    def test_degradado_figcraft_angular(self):
+        node = self.node(33, "ELLIPSE", 200, 200, 960, 540)
+        node["fills"] = [{"type": "gradient", "kind": "angular",
+                          "opacity": 0.5,
+                          "stops": [
+                              {"position": 0.0, "color": {"r": 0.0, "g": 1.0,
+                                                          "b": 1.0, "a": 1.0}},
+                              {"position": 1.0, "color": {"r": 1.0, "g": 1.0,
+                                                          "b": 0.0, "a": 1.0}}]}]
+        man, _, _ = self.build(node)
+        g = man["layers"][0]["shape"]
+        self.assertEqual(g["gradient_type"], "Angle")
         self.assertEqual([s["color"][3] for s in g["gradient_stops"]],
                          [0.5, 0.5])
 
@@ -220,18 +254,17 @@ class NativeShapesCompTest(unittest.TestCase):
             "gradient_stops": [
                 {"position": 0.0, "color": [1.0, 1.0, 0.0, 1.0]},
                 {"position": 1.0, "color": [0.5, 0.0, 1.0, 1.0]}],
-            "gradient_start": [0.421875, 0.592593],
-            "gradient_end": [0.578125, 0.407407],
+            "gradient_start": [0.5, 1.0],
+            "gradient_end": [0.5, 0.0],
         })
         text = comp_text(manifest(lay))
         self.assertIn("Degradado = Background {", text)
         self.assertIn('Type = Input { Value = FuID { "Gradient" }, }', text)
         self.assertIn('GradientType = Input { Value = FuID { "Linear" }, }',
                       text)
-        self.assertIn("Start = Input { Value = { 0.421875, 0.592593 }, },",
-                      text)
-        self.assertIn("End = Input { Value = { 0.578125, 0.407407 }, },",
-                      text)
+        # la forma 300x200 se emite centrada: 0.5 ± h/2 del frame
+        self.assertIn("Start = Input { Value = { 0.5, 0.592592 }, },", text)
+        self.assertIn("End = Input { Value = { 0.5, 0.407408 }, },", text)
         self.assertIn("Value = Gradient {", text)
         self.assertIn("[0] = { 1, 1, 0, 1 },", text)
         self.assertIn("[1] = { 0.5, 0, 1, 1 },", text)
@@ -249,16 +282,15 @@ class NativeShapesCompTest(unittest.TestCase):
                 {"position": 0.0, "color": [0.0, 1.0, 1.0, 0.5]},
                 {"position": 0.5, "color": [0.5, 0.5, 0.5, 1.0]},
                 {"position": 1.0, "color": [1.0, 1.0, 0.0, 1.0]}],
-            "gradient_start": [0.260417, 0.722222],
-            "gradient_end": [0.364583, 0.722222],
+            "gradient_start": [0.5, 0.5],
+            "gradient_end": [1.0, 0.5],
         })
         text = comp_text(manifest(lay))
         self.assertIn('GradientType = Input { Value = FuID { "Radial" }, }',
                       text)
-        self.assertIn("Start = Input { Value = { 0.260417, 0.722222 }, },",
-                      text)
-        self.assertIn("End = Input { Value = { 0.364583, 0.722222 }, },",
-                      text)
+        # 400x200 centrada: 0.5 ± w/2 en X
+        self.assertIn("Start = Input { Value = { 0.5, 0.5 }, },", text)
+        self.assertIn("End = Input { Value = { 0.604167, 0.5 }, },", text)
         self.assertIn("[0] = { 0, 1, 1, 0.5 },", text)
         self.assertIn("[0.5] = { 0.5, 0.5, 0.5, 1 },", text)
         self.assertIn("[1] = { 1, 1, 0, 1 },", text)

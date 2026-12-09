@@ -294,6 +294,23 @@ def _lua_num(v):
     return s if s not in ("", "-0") else "0"
 
 
+def _gradient_frame_points(shape, cx, cy, w, h):
+    """Start/End del degradado en coords del frame, centrados en la forma.
+
+    El manifest guarda los handles respecto de la caja de la capa (0..1, Y
+    arriba); aquí se colocan sobre la caja `w`×`h` que se emite alrededor de
+    (`cx`, `cy`).
+    """
+    def place(p):
+        px, py = (list(p or [0.5, 0.5]) + [0.5, 0.5])[:2]
+        return [round(cx + (float(px) - 0.5) * w, 6),
+                round(cy + (float(py) - 0.5) * h, 6)]
+
+    start = place(shape.get("gradient_start") or [0.5, 1.0])
+    end = place(shape.get("gradient_end") or [0.5, 0.0])
+    return start, end
+
+
 def _gradient_lines(shape):
     """Inputs del Background para un relleno degradado nativo de Fusion."""
     stops = shape.get("gradient_stops") or []
@@ -322,6 +339,16 @@ def _gradient_lines(shape):
         "\t\t\t\t},",
     ])
     return lines
+
+
+def _gradient_shape(shape, cx, cy, w, h):
+    """Copia del shape con el degradado ya ubicado en el frame."""
+    if not (shape or {}).get("gradient_stops"):
+        return shape
+    out = dict(shape)
+    out["gradient_start"], out["gradient_end"] = _gradient_frame_points(
+        shape, cx, cy, w, h)
+    return out
 
 
 def _bg_block(name, fw, fh, color, opacity, mask_name, pos, shape=None):
@@ -408,7 +435,9 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
         return lines
 
     parts = _bg_block(name, fw, fh, s.get("color"), opacity,
-                      name + "Mask", pos, shape=s)
+                      name + "Mask", pos,
+                      shape=_gradient_shape(s, cx, cy, w,
+                                            round(lay["height"] / fh, 6)))
     parts.extend(mask_lines(name + "Mask"))
 
     border = _stroke_width_norm(lay, fw)
@@ -618,8 +647,13 @@ def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
         ])
         return lines
 
+    cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
+                        round(1.0 - lay["center_y"] / fh, 6))
     parts = _bg_block(name, fw, fh, s.get("color"), opacity,
-                      name + "Mask", pos, shape=s)
+                      name + "Mask", pos,
+                      shape=_gradient_shape(s, cx, cy,
+                                            round(lay["width"] / fw, 6),
+                                            round(lay["height"] / fh, 6)))
     parts.extend(polyline_tools(name + "Mask", 0))
     if border > 0:
         st = s["stroke"]

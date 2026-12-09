@@ -71,11 +71,44 @@ GRADIENT_TYPES = {
     "GRADIENT_DIAMOND": "Diamond",
 }
 
+# FigCraft normaliza el relleno a {type: "gradient", kind: "linear"}.
+GRADIENT_KINDS = {
+    "linear": "Linear",
+    "radial": "Radial",
+    "angular": "Angle",
+    "angle": "Angle",
+    "diamond": "Diamond",
+}
+
+
+def gradient_kind(fill):
+    """Tipo de degradado de un fill, aceptando Figma REST y FigCraft.
+
+    Figma REST trae ``type = "GRADIENT_LINEAR"`` (y variantes). FigCraft
+    normaliza todo a ``type = "gradient"`` con ``kind = "linear"``.
+    """
+    t = fill.get("type")
+    if t in GRADIENT_TYPES:
+        return GRADIENT_TYPES[t]
+    if str(t).lower() != "gradient":
+        return None
+    kind = fill.get("kind") or fill.get("gradientType")
+    if isinstance(kind, str) and kind.lower() in GRADIENT_KINDS:
+        return GRADIENT_KINDS[kind.lower()]
+    if isinstance(kind, (int, float)):
+        return {0: "Linear", 1: "Radial", 2: "Angle",
+                3: "Diamond"}.get(int(kind), "Linear")
+    return "Linear"
+
 
 def gradient_fill(node):
-    """Primer relleno degradado visible (lineal, radial, angular, diamante)."""
+    """Primer relleno degradado visible con paradas de color.
+
+    Un fill `gradient` sin `stops` no se puede dibujar nativo: se descarta y
+    la capa cae a raster como cualquier otro relleno no representable.
+    """
     for f in visible_fills(node):
-        if f.get("type") in GRADIENT_TYPES:
+        if gradient_kind(f) and _gradient_stops(f):
             return f
     return None
 
@@ -108,7 +141,7 @@ def _gradient_stops(fill):
     except (TypeError, ValueError):
         op = 1.0
     stops = []
-    for st in fill.get("gradientStops") or []:
+    for st in fill.get("stops") or fill.get("gradientStops") or []:
         col = _rgba(st.get("color"))
         col[3] = round(min(max(col[3] * op, 0.0), 1.0), 4)
         stops.append({"position": round(_num(st.get("position"), 0.0), 4),
@@ -117,27 +150,30 @@ def _gradient_stops(fill):
     return stops
 
 
-def _gradient_points(node, box, fill, fw, fh, kind):
-    """Start/End del degradado en coordenadas 0..1 del frame (Y arriba)."""
-    def to_global(p):
+def _gradient_points(fill, kind):
+    """Handles del degradado respecto de la caja de la capa (0..1, Y arriba).
+
+    Se guardan locales y `comp.py` los coloca sobre la forma ya emitida, así
+    el degradado respeta la posición del diseño y el modo de centrado.
+    """
+    def local(p):
         if isinstance(p, dict):
             hx, hy = p.get("x"), p.get("y")
         else:
             hx, hy = (list(p) + [0.5, 0.5])[:2]
         hx = _num(hx, 0.5) or 0.0
         hy = _num(hy, 0.5) or 0.0
-        return [round((box["x"] + hx * box["width"]) / fw, 6),
-                round(1.0 - (box["y"] + hy * box["height"]) / fh, 6)]
+        return [round(hx, 6), round(1.0 - hy, 6)]
 
     handles = fill.get("gradientHandlePositions") or []
+    if len(handles) < 2:
+        start, end = fill.get("from"), fill.get("to")
+        handles = [start, end] if start and end else []
     if len(handles) >= 2:
-        return to_global(handles[0]), to_global(handles[1])
-    cx = round((box["x"] + box["width"] / 2.0) / fw, 6)
-    cy = round(1.0 - (box["y"] + box["height"] / 2.0) / fh, 6)
+        return local(handles[0]), local(handles[1])
     if kind == "Linear":
-        return ([cx, round(1.0 - box["y"] / fh, 6)],
-                [cx, round(1.0 - (box["y"] + box["height"]) / fh, 6)])
-    return ([cx, cy], [round((box["x"] + box["width"]) / fw, 6), cy])
+        return [0.5, 1.0], [0.5, 0.0]
+    return [0.5, 0.5], [1.0, 0.5]
 
 
 
@@ -304,12 +340,12 @@ def _shape_entry(node, box, fill, fw, fh):
     vertices = _shape_vertices(kind, node, box, fw, fh, out)
     if vertices:
         out["vertices"] = vertices
-    gtype = GRADIENT_TYPES.get(fill.get("type"))
-    if gtype:
-        stops = _gradient_stops(fill)
+    gtype = gradient_kind(fill)
+    stops = _gradient_stops(fill) if gtype else []
+    if gtype and stops:
         out["gradient_type"] = gtype
         out["gradient_stops"] = stops
-        start, end = _gradient_points(node, box, fill, fw, fh, gtype)
+        start, end = _gradient_points(fill, gtype)
         out["gradient_start"] = start
         out["gradient_end"] = end
         if stops:
