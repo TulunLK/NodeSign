@@ -140,6 +140,54 @@ class ShapeDetectionTest(unittest.TestCase):
         self.assertEqual(stroke["width"], 4.0)
         self.assertEqual(stroke["color"], "#FF0000@100%")
 
+    def _grad(self, kind, handles, stops, nid=30, corner=20):
+        node = self.node(nid, "ROUNDED_RECTANGLE", 300, 200, 960, 540,
+                         cornerRadius=corner)
+        node["fills"] = [{"type": kind, "opacity": 1.0,
+                          "gradientHandlePositions": handles,
+                          "gradientStops": stops}]
+        return node
+
+    def test_degradado_lineal_es_forma_nativa(self):
+        node = self._grad(
+            "GRADIENT_LINEAR",
+            [{"x": 0, "y": 0}, {"x": 1, "y": 1}],
+            [{"position": 0, "color": {"r": 1, "g": 1, "b": 0, "a": 1}},
+             {"position": 1, "color": {"r": 0.5, "g": 0, "b": 1, "a": 1}}])
+        man, mcp, _ = self.build(node)
+        lay = man["layers"][0]
+        self.assertNotIn("png", lay)
+        g = lay["shape"]
+        self.assertEqual(g["gradient_type"], "Linear")
+        self.assertEqual([s["position"] for s in g["gradient_stops"]],
+                         [0.0, 1.0])
+        # handles (0,0)->(1,1) del bbox 300x200 en (810,440) pasados al frame
+        self.assertEqual(g["gradient_start"], [round(810 / FW, 6),
+                                               round(1 - 440 / FH, 6)])
+        self.assertEqual(g["gradient_end"], [round(1110 / FW, 6),
+                                             round(1 - 640 / FH, 6)])
+        self.assertFalse([e for e in mcp.exports
+                          if e.get("format") == "png" and e.get("ids") != [1]])
+
+    def test_degradado_sin_handles_usa_default(self):
+        node = self.node(31, "RECTANGLE", 300, 200, 960, 540)
+        node["fills"] = [{"type": "GRADIENT_RADIAL", "opacity": 0.5,
+                          "gradientStops": [
+                              {"position": 0, "color": {"r": 0, "g": 1,
+                                                        "b": 1, "a": 1}},
+                              {"position": 1, "color": {"r": 1, "g": 1,
+                                                        "b": 0, "a": 1}}]}]
+        man, _, _ = self.build(node)
+        g = man["layers"][0]["shape"]
+        self.assertEqual(g["gradient_type"], "Radial")
+        cx = round((810 + 150) / FW, 6)
+        cy = round(1 - (440 + 100) / FH, 6)
+        self.assertEqual(g["gradient_start"], [cx, cy])
+        self.assertEqual(g["gradient_end"], [round(1110 / FW, 6), cy])
+        # el alfa de las paradas se multiplica por la opacidad del relleno
+        self.assertEqual([s["color"][3] for s in g["gradient_stops"]],
+                         [0.5, 0.5])
+
 
 class NativeShapesCompTest(unittest.TestCase):
     """El .comp emite máscaras nativas con coordenadas y colores exactos."""
@@ -163,6 +211,59 @@ class NativeShapesCompTest(unittest.TestCase):
         # CornerRadius se normaliza por el lado menor
         self.assertIn("CornerRadius = Input { Value = %s" % round(24 / 300, 4),
                       text)
+
+    def test_degradado_lineal_en_background(self):
+        lay = layer("Degradado", "RECTANGLE", 300, 200, 960, 540,
+                    corner=20.0)
+        lay["shape"].update({
+            "gradient_type": "Linear",
+            "gradient_stops": [
+                {"position": 0.0, "color": [1.0, 1.0, 0.0, 1.0]},
+                {"position": 1.0, "color": [0.5, 0.0, 1.0, 1.0]}],
+            "gradient_start": [0.421875, 0.592593],
+            "gradient_end": [0.578125, 0.407407],
+        })
+        text = comp_text(manifest(lay))
+        self.assertIn("Degradado = Background {", text)
+        self.assertIn('Type = Input { Value = FuID { "Gradient" }, }', text)
+        self.assertIn('GradientType = Input { Value = FuID { "Linear" }, }',
+                      text)
+        self.assertIn("Start = Input { Value = { 0.421875, 0.592593 }, },",
+                      text)
+        self.assertIn("End = Input { Value = { 0.578125, 0.407407 }, },",
+                      text)
+        self.assertIn("Value = Gradient {", text)
+        self.assertIn("[0] = { 1, 1, 0, 1 },", text)
+        self.assertIn("[1] = { 0.5, 0, 1, 1 },", text)
+        self.assertIn("DegradadoMask = RectangleMask {", text)
+        self.assertIn("CornerRadius = Input { Value = 0.1", text)
+        self.assertNotIn("TopLeftRed", text)
+        self.assertNotIn("Loader", text)
+        self.assertNotIn("MediaIn", text)
+
+    def test_degradado_radial_respeta_paradas(self):
+        lay = layer("Radial", "RECTANGLE", 400, 200, 500, 300, corner=8.0)
+        lay["shape"].update({
+            "gradient_type": "Radial",
+            "gradient_stops": [
+                {"position": 0.0, "color": [0.0, 1.0, 1.0, 0.5]},
+                {"position": 0.5, "color": [0.5, 0.5, 0.5, 1.0]},
+                {"position": 1.0, "color": [1.0, 1.0, 0.0, 1.0]}],
+            "gradient_start": [0.260417, 0.722222],
+            "gradient_end": [0.364583, 0.722222],
+        })
+        text = comp_text(manifest(lay))
+        self.assertIn('GradientType = Input { Value = FuID { "Radial" }, }',
+                      text)
+        self.assertIn("Start = Input { Value = { 0.260417, 0.722222 }, },",
+                      text)
+        self.assertIn("End = Input { Value = { 0.364583, 0.722222 }, },",
+                      text)
+        self.assertIn("[0] = { 0, 1, 1, 0.5 },", text)
+        self.assertIn("[0.5] = { 0.5, 0.5, 0.5, 1 },", text)
+        self.assertIn("[1] = { 1, 1, 0, 1 },", text)
+        self.assertNotIn("TopLeftRed", text)
+        self.assertNotIn("MediaIn", text)
 
     def test_elipse_y_circulo(self):
         text = comp_text(manifest(layer("Ovalo", "ELLIPSE", 400, 200, 500, 300),

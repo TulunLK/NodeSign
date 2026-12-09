@@ -65,6 +65,56 @@ Fondo = Background {
 
 NodeSign todavía rasteriza los rellenos degradados de Figma/Penpot.
 
+### Plantilla verificada: `Type = FuID { "Gradient" }`
+
+Con las cuatro esquinas se consigue un degradado bilineal, pero el degradado
+real de Figma (`GRADIENT_LINEAR`, `GRADIENT_RADIAL`, `GRADIENT_ANGULAR`) se
+reproduce con el modo `Gradient` del nodo: la dirección la fijan `Start`/`End`
+(coordenadas 0..1 del frame, Y hacia arriba) y los colores viven en
+`Gradient { Colors = { [pos] = { r, g, b, a }, ... } }`, con cualquier número
+de paradas (`[0]`, `[0.5]`, `[1]`, …):
+
+```lua
+Degradado = Background {
+    Inputs = {
+        Width = Input { Value = 1920, },
+        Height = Input { Value = 1080, },
+        UseFrameFormatSettings = Input { Value = 0, },
+        Type = Input { Value = FuID { "Gradient" }, },
+        GradientType = Input { Value = FuID { "Linear" }, },
+        Start = Input { Value = { 0.421875, 0.592593 }, },
+        End = Input { Value = { 0.578125, 0.407407 }, },
+        Gradient = Input {
+            Value = Gradient {
+                Colors = {
+                    [0] = { 1, 1, 0, 1 },
+                    [1] = { 0.5, 0, 1, 1 },
+                }
+            },
+        },
+        EffectMask = Input { SourceOp = "DegradadoMask", Source = "Mask", },
+    },
+    ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+},
+```
+
+- `GradientType` acepta `Linear`, `Radial`, `Angle` (angular) y `Diamond`;
+  NodeSign mapea `GRADIENT_LINEAR→Linear`, `GRADIENT_RADIAL→Radial`,
+  `GRADIENT_ANGULAR→Angle` y `GRADIENT_DIAMOND→Diamond`.
+- `Start`/`End` salen de los `gradientHandlePositions` del diseño (0..1 del
+  bbox de la capa) transformados al frame completo, con
+  `y_fusion = 1 - y_diseño`; sin handles se usa `(cx, top) → (cx, bottom)`
+  para lineal y `(cx, cy) → (right, cy)` para radial.
+- El alfa de cada parada ya incluye la opacidad del relleno.
+- Es una forma nativa: no hay `MediaIn`, `Loader` ni PNG intermedio; la
+  silueta la sigue poniendo `RectangleMask`/`EllipseMask`/`PolylineMask`.
+- En `Background` el `UseFrameFormatSettings = 0` con `Width`/`Height`
+  explícitos sigue siendo obligatorio (ver «Contexto de máscara»).
+
+NodeSign emite esta plantilla para formas geométricas con relleno degradado
+desde `d2f/model.py` (`gradient_type`, `gradient_stops`, `gradient_start`,
+`gradient_end`) y `d2f/comp.py` (`_gradient_lines`).
+
 ## Contexto de máscara obligatorio
 
 Las cuatro máscaras comparten estos campos; los comps reales de Resolve 21 los

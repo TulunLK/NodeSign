@@ -64,6 +64,83 @@ def image_fills(node):
     return [f for f in visible_fills(node) if f.get("type") == "image"]
 
 
+GRADIENT_TYPES = {
+    "GRADIENT_LINEAR": "Linear",
+    "GRADIENT_RADIAL": "Radial",
+    "GRADIENT_ANGULAR": "Angle",
+    "GRADIENT_DIAMOND": "Diamond",
+}
+
+
+def gradient_fill(node):
+    """Primer relleno degradado visible (lineal, radial, angular, diamante)."""
+    for f in visible_fills(node):
+        if f.get("type") in GRADIENT_TYPES:
+            return f
+    return None
+
+
+def _rgba(color):
+    """Color de una parada como [r, g, b, a] normalizado 0..1."""
+    if isinstance(color, str):
+        hx = color.lstrip("#")
+        if len(hx) == 3:
+            hx = "".join(x * 2 for x in hx)
+        try:
+            rgb = [int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+            return [round(v, 4) for v in rgb] + [1.0]
+        except (ValueError, IndexError):
+            return [1.0, 1.0, 1.0, 1.0]
+    if isinstance(color, dict):
+        def ch(k):
+            try:
+                return round(min(max(float(color.get(k, 0.0)), 0.0), 1.0), 4)
+            except (TypeError, ValueError):
+                return 0.0
+        return [ch("r"), ch("g"), ch("b"), ch("a") if "a" in color else 1.0]
+    return [1.0, 1.0, 1.0, 1.0]
+
+
+def _gradient_stops(fill):
+    """Paradas ordenadas [{position, color}] con el alfa por la opacidad."""
+    try:
+        op = float(fill.get("opacity", 1.0))
+    except (TypeError, ValueError):
+        op = 1.0
+    stops = []
+    for st in fill.get("gradientStops") or []:
+        col = _rgba(st.get("color"))
+        col[3] = round(min(max(col[3] * op, 0.0), 1.0), 4)
+        stops.append({"position": round(_num(st.get("position"), 0.0), 4),
+                      "color": col})
+    stops.sort(key=lambda s: s["position"])
+    return stops
+
+
+def _gradient_points(node, box, fill, fw, fh, kind):
+    """Start/End del degradado en coordenadas 0..1 del frame (Y arriba)."""
+    def to_global(p):
+        if isinstance(p, dict):
+            hx, hy = p.get("x"), p.get("y")
+        else:
+            hx, hy = (list(p) + [0.5, 0.5])[:2]
+        hx = _num(hx, 0.5) or 0.0
+        hy = _num(hy, 0.5) or 0.0
+        return [round((box["x"] + hx * box["width"]) / fw, 6),
+                round(1.0 - (box["y"] + hy * box["height"]) / fh, 6)]
+
+    handles = fill.get("gradientHandlePositions") or []
+    if len(handles) >= 2:
+        return to_global(handles[0]), to_global(handles[1])
+    cx = round((box["x"] + box["width"] / 2.0) / fw, 6)
+    cy = round(1.0 - (box["y"] + box["height"] / 2.0) / fh, 6)
+    if kind == "Linear":
+        return ([cx, round(1.0 - box["y"] / fh, 6)],
+                [cx, round(1.0 - (box["y"] + box["height"]) / fh, 6)])
+    return ([cx, cy], [round((box["x"] + box["width"]) / fw, 6), cy])
+
+
+
 def _intersects(a, b):
     """True si dos cajas {x, y, width, height} se solapan."""
     if not a or not b:
@@ -227,6 +304,18 @@ def _shape_entry(node, box, fill, fw, fh):
     vertices = _shape_vertices(kind, node, box, fw, fh, out)
     if vertices:
         out["vertices"] = vertices
+    gtype = GRADIENT_TYPES.get(fill.get("type"))
+    if gtype:
+        stops = _gradient_stops(fill)
+        out["gradient_type"] = gtype
+        out["gradient_stops"] = stops
+        start, end = _gradient_points(node, box, fill, fw, fh, gtype)
+        out["gradient_start"] = start
+        out["gradient_end"] = end
+        if stops:
+            r, g, b, a = stops[0]["color"]
+            out["color"] = "#%02X%02X%02X@%d%%" % (
+                round(r * 255), round(g * 255), round(b * 255), round(a * 100))
     stroke = _stroke_entry(node)
     if stroke:
         out["stroke"] = stroke
@@ -331,11 +420,12 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
         glass = glass_effect(node)
         solid_fill = next((f for f in visible_fills(node)
                            if f.get("type") == "solid"), None)
+        shape_fill = solid_fill or gradient_fill(node)
         if node.get("type") == "TEXT":
             pass  # el texto se reconstruye como TextPlus, sin raster
         elif (node.get("type") in SHAPE_TYPES and not glass
-                and not image_fills(node) and solid_fill):
-            entry["shape"] = _shape_entry(node, b, solid_fill, fw, fh)
+                and not image_fills(node) and shape_fill):
+            entry["shape"] = _shape_entry(node, b, shape_fill, fw, fh)
             if entry["shape"]["type"] not in ("RECTANGLE", "ELLIPSE"):
                 svg_rel = "capas/%02d_%s.svg" % (z + 1, name)
                 try:

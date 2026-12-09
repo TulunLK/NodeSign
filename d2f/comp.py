@@ -288,9 +288,52 @@ def _mask_space(fw, fh, ind="\t\t\t\t"):
     ]
 
 
-def _bg_block(name, fw, fh, color, opacity, mask_name, pos):
-    """Background sólido enmascarado; el color se hornea en TopLeft*."""
+def _lua_num(v):
+    """Número Lua compacto: 0 en vez de 0.000000, 0.5 en vez de 0.500000."""
+    s = ("%.6f" % float(v)).rstrip("0").rstrip(".")
+    return s if s not in ("", "-0") else "0"
+
+
+def _gradient_lines(shape):
+    """Inputs del Background para un relleno degradado nativo de Fusion."""
+    stops = shape.get("gradient_stops") or []
+    gt = shape.get("gradient_type") or "Linear"
+    sx, sy = shape.get("gradient_start") or [0.5, 1.0]
+    ex, ey = shape.get("gradient_end") or [0.5, 0.0]
+    lines = [
+        "\t\t\t\tType = Input { Value = FuID { \"Gradient\" }, },",
+        "\t\t\t\tGradientType = Input { Value = FuID { \"%s\" }, }," % gt,
+        "\t\t\t\tStart = Input { Value = { %s, %s }, },"
+        % (_lua_num(sx), _lua_num(sy)),
+        "\t\t\t\tEnd = Input { Value = { %s, %s }, },"
+        % (_lua_num(ex), _lua_num(ey)),
+        "\t\t\t\tGradient = Input {",
+        "\t\t\t\t\tValue = Gradient {",
+        "\t\t\t\t\t\tColors = {",
+    ]
+    for st in stops:
+        c = st.get("color") or [1.0, 1.0, 1.0, 1.0]
+        lines.append("\t\t\t\t\t\t\t[%s] = { %s }," % (
+            _lua_num(st.get("position") or 0.0),
+            ", ".join(_lua_num(ch) for ch in c)))
+    lines.extend([
+        "\t\t\t\t\t\t},",
+        "\t\t\t\t\t},",
+        "\t\t\t\t},",
+    ])
+    return lines
+
+
+def _bg_block(name, fw, fh, color, opacity, mask_name, pos, shape=None):
+    """Background enmascarado; degradado nativo si `shape` trae paradas."""
     r, g, b = _hex_of(color)
+    gradient = bool((shape or {}).get("gradient_stops"))
+    fill_lines = (_gradient_lines(shape) if gradient else [
+        "\t\t\t\tTopLeftRed = Input { Value = %s, }," % r,
+        "\t\t\t\tTopLeftGreen = Input { Value = %s, }," % g,
+        "\t\t\t\tTopLeftBlue = Input { Value = %s, }," % b,
+        "\t\t\t\tTopLeftAlpha = Input { Value = %s, }," % opacity,
+    ])
     return [
         "\t\t%s = Background {" % name,
         "\t\t\tCtrlWZoom = false,",
@@ -302,10 +345,7 @@ def _bg_block(name, fw, fh, color, opacity, mask_name, pos):
         # del comp y al importar el .comp lo inicializa 1:1: las
         # máscaras normalizadas salen estiradas (círculo → óvalo).
         "\t\t\t\tUseFrameFormatSettings = Input { Value = 0, },",
-        "\t\t\t\tTopLeftRed = Input { Value = %s, }," % r,
-        "\t\t\t\tTopLeftGreen = Input { Value = %s, }," % g,
-        "\t\t\t\tTopLeftBlue = Input { Value = %s, }," % b,
-        "\t\t\t\tTopLeftAlpha = Input { Value = %s, }," % opacity,
+    ] + fill_lines + [
         "\t\t\t\tEffectMask = Input {",
         "\t\t\t\t\tSourceOp = %s," % lua_q(mask_name),
         "\t\t\t\t\tSource = \"Mask\",",
@@ -368,7 +408,7 @@ def shape_block(lay, fw, fh, name, pos=(0, 0)):
         return lines
 
     parts = _bg_block(name, fw, fh, s.get("color"), opacity,
-                      name + "Mask", pos)
+                      name + "Mask", pos, shape=s)
     parts.extend(mask_lines(name + "Mask"))
 
     border = _stroke_width_norm(lay, fw)
@@ -579,7 +619,7 @@ def polygon_shape_block(lay, fw, fh, name, pos=(0, 0)):
         return lines
 
     parts = _bg_block(name, fw, fh, s.get("color"), opacity,
-                      name + "Mask", pos)
+                      name + "Mask", pos, shape=s)
     parts.extend(polyline_tools(name + "Mask", 0))
     if border > 0:
         st = s["stroke"]
