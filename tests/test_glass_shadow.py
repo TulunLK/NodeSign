@@ -136,6 +136,68 @@ class GlassShadowTest(unittest.TestCase):
         texto = calib.design_summary_text([self._manifest()])
         self.assertIn("1 vidrio", texto)
 
+    def test_parametros_de_vidrio_llegan_al_comp(self):
+        man = self._manifest()
+        g = man["layers"][0]["glass"]
+        self.assertAlmostEqual(g["refraction"], 0.8)
+        self.assertAlmostEqual(g["splay"], 0.28)
+        self.assertAlmostEqual(g["depth"], 100.0)
+        comp = generate_comp(man, self.tmp, log=lambda *_a: None)
+        with open(comp, encoding="utf-8") as f:
+            text = f.read()
+        # depth 100 y refraction 0.8 = receta histórica
+        self.assertIn("Offset = Input { Value = -0.78 },", text)
+        self.assertIn("RefractionStrength = Input { Value = -1.5 },", text)
+        self.assertIn("Spread = Input { Value = 0.84 },", text)
+        # frost 0 => sin desenfoque (el vidrio es refracción)
+        self.assertIn("XBlurSize = Input { Value = 0.0 },", text)
+
+    def test_parametros_del_usuario_luz_y_apertura(self):
+        nodo = dict(ELLIPSE)
+        nodo["effects"] = [dict(ELLIPSE["effects"][0], lightAngle=45.0,
+                                lightIntensity=0.6, refraction=0.8, depth=100,
+                                dispersion=0.5, frost=0.0, splay=0.26)]
+        fake = FakeMCP(FRAME, [nodo])
+        man, _w = build_manifest(fake, "/tmp/x.figcraft", FRAME, self.tmp)
+        comp = generate_comp(man, self.tmp, log=lambda *_a: None)
+        with open(comp, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("Spread = Input { Value = 0.78 },", text)
+        self.assertIn("TopLeftAlpha = Input { Value = 0.375 },", text)
+        # luz a 45 grados: cos y sin iguales, medialuna desplazada
+        self.assertIn("Center = Input { Value = { 0.5141, 0.4611 } }", text)
+
+    def test_listas_anidadas_en_effects_y_fills_no_revientan(self):
+        nodo = dict(ELLIPSE)
+        nodo["effects"] = [["basura"], dict(ELLIPSE["effects"][0]),
+                           [{"type": "glass"}]]
+        nodo["fills"] = [["basura"],
+                         {"type": "solid", "color": "#FFFFFF", "opacity": 0.0}]
+        fake = FakeMCP(FRAME, [nodo])
+        man, _w = build_manifest(fake, "/tmp/x.figcraft", FRAME, self.tmp)
+        self.assertIn("glass", man["layers"][0])
+        comp = generate_comp(man, self.tmp, log=lambda *_a: None)
+        with open(comp, encoding="utf-8") as f:
+            self.assertIn("= PipeRouter", f.read())
+
+    def test_convert_selected_entrega_frames_al_resumen(self):
+        frame = {"id": 70, "name": "Fuente 2",
+                 "width": 1080.0, "height": 1920.0}
+        with mock.patch("d2f.cli.normalize",
+                        return_value=("/tmp/x.figcraft", "")), \
+                mock.patch("d2f.cli.info", return_value={}), \
+                mock.patch("d2f.cli.frames_of", return_value=[frame]), \
+                mock.patch("d2f.cli.pick_frame", return_value=frame), \
+                mock.patch("d2f.cli.MCP",
+                           return_value=FakeMCP(FRAME, [ELLIPSE])):
+            res = CL.convert_selected("x.figcraft", frames=["Fuente 2"],
+                                      out=self.tmp, make_kit=False,
+                                      log=lambda *_a: None)
+        self.assertTrue(res["ok"])
+        # misma lectura que hace desktop_ui._conversion_summary
+        nombres = [((fr.get("frame") or {}).get("name")) for fr in res["frames"]]
+        self.assertEqual(nombres, ["Fuente 2"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -386,6 +386,32 @@ def _set(m, node_id, fills, effects=None, strokes=None):
     m.call("set_properties", ids=[node_id], props=props)
 
 
+def _glass_params(node):
+    """Parámetros FIGCRAFT del efecto de vidrio, con sus valores por defecto.
+
+    FigCraft 0.20 expone `depth`, `dispersion`, `frost`, `lightAngle`,
+    `lightIntensity`, `refraction` y `splay`; las versiones anteriores solo
+    traían `radius` (vidrio = backgroundBlur), así que todo es opcional.
+    """
+    eff = glass_effect(node) or {}
+    def _f(key, default):
+        try:
+            return float(eff.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+    radius = eff.get("radius")
+    return {
+        "refraction": _f("refraction", 0.8),
+        "frost": _f("frost", 0.0),
+        "dispersion": _f("dispersion", 0.5),
+        "depth": _f("depth", 100.0),
+        "splay": _f("splay", 0.28),
+        "light_angle": _f("lightAngle", -45.0),
+        "light_intensity": _f("lightIntensity", 0.8),
+        "radius": float(radius) if radius is not None else None,
+    }
+
+
 def export_glass(m, node, dest, mask_dest, scale):
     """Exporta el vidrio sin el fondo horneado, más su silueta opaca.
 
@@ -409,12 +435,12 @@ def export_glass(m, node, dest, mask_dest, scale):
     _set(m, node["id"], [{"type": "solid", "color": color, "opacity": opacity, "visible": True}])
     export_layer(m, node["id"], dest, scale)
     m.call("undo")
-    return {"radius": float((glass_effect(node) or {}).get("radius") or 8.0),
-            "mask": mask_dest,
-            "fill": color,
-            "opacity": opacity,
-            "figma_glass_effect": any(e.get("type") == "glass"
-                                      for e in node.get("effects") or [])}
+    params = _glass_params(node)
+    params.update({"mask": mask_dest, "fill": color, "opacity": opacity,
+                   "figma_glass_effect": any(
+                       isinstance(e, dict) and e.get("type") == "glass"
+                       for e in node.get("effects") or [])})
+    return params
 
 
 def build_manifest(m, src, frame, outdir, scale=1.0):
@@ -520,7 +546,8 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
             }
 
         effects = [e for e in (node.get("effects") or [])
-                   if e.get("type") not in ("backgroundBlur", "glass")]
+                   if isinstance(e, dict)
+                   and e.get("type") not in ("backgroundBlur", "glass")]
         if effects:
             entry["effects"] = effects
         layers.append(entry)

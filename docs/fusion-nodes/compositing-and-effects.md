@@ -166,6 +166,25 @@ Lente = EllipseMask {
 Sin `MaskWidth`/`MaskHeight` la lente elíptica se deforma igual que cualquier
 `EllipseMask`.
 
+### Mapeo de los parámetros de FigCraft 0.20
+
+El efecto `glass` de FigCraft trae `depth`, `refraction`, `frost`, `splay`,
+`lightAngle`, `lightIntensity` y `dispersion`. NodeSign los guarda en el
+manifest (`glass`) y los aplica así:
+
+| FigCraft | Nodo / control | Fórmula | Default |
+| --- | --- | --- | --- |
+| `depth` | `Displace.Offset` | `-0.0078 × depth` | 100 → `-0.78` |
+| `refraction` | `Displace.RefractionStrength` | `-1.875 × refraction` | 0.8 → `-1.5` |
+| `splay` | `Displace.Spread` | `3.0 × splay` | 0.28 → `0.84` |
+| `frost` | `Blur.XBlurSize` (px) | `frost × lado_menor_px / 2` | 0 → `0` |
+| `lightAngle` | `BitmapMask.Center` de las medialunas | desplaza ±`0.02` en el eje de la luz | -45° |
+| `lightIntensity` | `Background.TopLeftAlpha` de los brillos | `0.625 × I` y `1.25 × I` (tope 1) | 0.8 → `0.5` / `1.0` |
+
+`dispersion` (aberración cromática) no tiene control equivalente en la cadena
+de `Displace`; se conserva en el manifest pero no se emite todavía. Un vidrio
+legacy (`backgroundBlur` con `radius`) usa ese radio como `XBlurSize`.
+
 ## Patrón de conexiones
 
 ```lua

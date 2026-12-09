@@ -463,6 +463,22 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     """
     s = lay.get("shape") or {}
     g = lay.get("glass") or {}
+    # Parámetros de FigCraft 0.20 (los legacy solo traían `radius`).
+    refr = float(g.get("refraction") if g.get("refraction") is not None else 0.8)
+    frost = float(g.get("frost") or 0.0)
+    depth = float(g.get("depth") if g.get("depth") is not None else 100.0)
+    splay = float(g.get("splay") if g.get("splay") is not None else 0.28)
+    light_i = float(g.get("light_intensity")
+                    if g.get("light_intensity") is not None else 0.8)
+    light_a = float(g.get("light_angle")
+                    if g.get("light_angle") is not None else -45.0)
+    side_px = min(float(lay["width"]), float(lay["height"])) or 1.0
+    # Escarcha 0..1 -> blur en píxeles (0 = vidrio limpio, solo refracción).
+    frost_px = round(frost * side_px * 0.5, 2)
+    if not frost_px and g.get("radius") is not None:
+        frost_px = round(float(g["radius"]), 2)
+    elif not frost_px:
+        frost_px = round(float(radius_px), 2)
     cx, cy = _center_xy(round(lay["center_x"] / fw, 6),
                         round(1.0 - lay["center_y"] / fh, 6))
     w = round(lay["width"] / fw, 6)
@@ -493,7 +509,7 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     }, conns={"Input": (name + "Backdrop", "Output")},
         pos=(pos[0] - 440, pos[1])))
     parts.append(tool_block(blur, "Blur", {
-        "XBlurSize": round(float(radius_px), 2),
+        "XBlurSize": frost_px,
     }, conns={"Input": (glow, "Output")},
         pos=(pos[0] - 360, pos[1])))
 
@@ -511,30 +527,44 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0):
     }, conns={"Input": (lens, "Mask")}, pos=(pos[0] - 340, pos[1] + 90)))
 
     # refracción del frost dentro de la lente
+    # FigCraft: depth 100 y refraction 0.8 reproducen la receta histórica
+    # (Offset -0.78, RefractionStrength -1.5, Spread 0.85).
     parts.append(tool_block(disp, "Displace", {
-        "Offset": -0.78, "RefractionStrength": -1.5, "Spread": 0.85,
+        "Offset": -round(0.0078 * depth, 4),
+        "RefractionStrength": -round(1.875 * refr, 4),
+        "Spread": round(3.0 * splay, 4),
     }, conns={"Input": (blur, "Output"), "Foreground": (erode, "Output")},
         pos=(pos[0] - 260, pos[1])))
 
+    # El ángulo de luz mueve las medialunas especulares; la intensidad define
+    # su alfa (0.8 = la receta anterior: 0.5 y 1.0).
+    lrad = math.radians(light_a)
+    lx = round(0.02 * math.cos(lrad), 4)
+    ly = round(0.02 * math.sin(lrad), 4)
+    rim_a1 = round(min(max(0.625 * light_i, 0.0), 1.0), 4)
+    rim_a2 = round(min(max(1.25 * light_i, 0.0), 1.0), 4)
+
     # medialunas de brillo: dos BitmapMask en Subtract + Background blanco
     parts.append(tool_block(r1a, "BitmapMask", {
-        "SoftEdge": 0.2, "Center": (0.5, 0.447),
+        "SoftEdge": 0.2, "Center": (round(0.5 + lx, 4), round(0.447 + ly, 4)),
     }, conns={"Image": (lens, "Mask")}, pos=(pos[0] - 420, pos[1] - 90)))
     parts.append(tool_block(r1b, "BitmapMask", {
-        "PaintMode": lua_q("Subtract"), "Center": (0.5, 0.528), "Low": 0.406,
+        "PaintMode": lua_q("Subtract"),
+        "Center": (round(0.5 + lx, 4), round(0.528 + ly, 4)), "Low": 0.406,
     }, conns={"Image": (r1a, "Mask"), "EffectMask": (r1a, "Mask")},
         pos=(pos[0] - 340, pos[1] - 90)))
     parts.append(tool_block(r1, "Background", {
         "Width": int(round(fw)), "Height": int(round(fh)),
         "UseFrameFormatSettings": 0,
         "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
-        "TopLeftAlpha": 0.5,
+        "TopLeftAlpha": rim_a1,
     }, conns={"EffectMask": (r1b, "Mask")}, pos=(pos[0] - 260, pos[1] - 90)))
     parts.append(tool_block(r2a, "BitmapMask", {
-        "Center": (0.5, 0.438),
+        "Center": (round(0.5 - lx, 4), round(0.438 - ly, 4)),
     }, conns={"Image": (erode, "Output")}, pos=(pos[0] - 260, pos[1] - 170)))
     parts.append(tool_block(r2b, "BitmapMask", {
-        "PaintMode": lua_q("Subtract"), "Center": (0.5, 0.438),
+        "PaintMode": lua_q("Subtract"),
+        "Center": (round(0.5 - lx, 4), round(0.438 - ly, 4)),
     }, conns={"Image": (r2a, "Mask"), "EffectMask": (r2a, "Mask")},
         pos=(pos[0] - 180, pos[1] - 170)))
     parts.append(tool_block(r2, "Background", {
