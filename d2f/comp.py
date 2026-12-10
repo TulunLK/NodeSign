@@ -584,18 +584,14 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0,
         pos=(pos[0] - 260, pos[1]),
         expr={"Center": "%s.Center" % lens}))
 
-    # Brillo de borde especular: anillo (máscara hueca) movido por el ángulo
-    # de luz; la intensidad define su alfa (0.8 -> 0.5, la receta anterior).
-    lrad = math.radians(light_a)
-    lx = round(0.02 * math.cos(lrad), 4)
-    ly = round(0.02 * math.sin(lrad), 4)
+    # Brillo de borde especular: anillo hueco INSTANCIADO de la lente, así se
+    # mueve con ella; la intensidad de luz define el alfa del relleno blanco.
     rim_a = round(min(max(0.625 * light_i, 0.0), 1.0), 4)
-    ring_vals = _lens_vals(geo, fw, fh)
-    ring_vals["Solid"] = 0
-    ring_vals["BorderWidth"] = 0.003
-    ring_vals["Center"] = (round(geo["cx"] + lx, 4), round(geo["cy"] + ly, 4))
-    parts.append(tool_block(name + "RimRing", geo["kind"], ring_vals,
-                            pos=(pos[0] - 340, pos[1] - 110)))
+    parts.append(instance_block(name + "RimRing", geo["kind"], lens, {
+        "Solid": 0,
+        "BorderWidth": 0.003,
+        "SoftEdge": 0.005,
+    }, pos=(pos[0] - 340, pos[1] - 110)))
     parts.append(tool_block(name + "Rim", "Background", {
         "Width": int(round(fw)), "Height": int(round(fh)),
         "UseFrameFormatSettings": 0,
@@ -608,7 +604,8 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0,
     parts.append(tool_block(name + "GlassA", "Merge", {
         "Blend": 1.0,
     }, conns={"Background": (name + "Backdrop", "Output"),
-              "Foreground": (name + "Rim", "Output")},
+              "Foreground": (name + "Rim", "Output"),
+              "EffectMask": (lens, "Mask")},
         pos=(pos[0] - 180, pos[1] - 50)))
     parts.append(tool_block(name, "Merge", {
         "Blend": 1.0,
@@ -616,38 +613,6 @@ def glass_block(lay, fw, fh, name, pos=(0, 0), radius_px=0.0, tint=1.0,
               "Foreground": (name + "Displace", "Output"),
               "EffectMask": (lens, "Mask")}, pos=(pos[0], pos[1])))
 
-    return "\n".join(parts)
-
-
-def glass_shadow_block(lay, fw, fh, name, eff, pos=(0, 0)):
-    """Sombra paralela de la receta: silueta invertida + DropShadow + Merge.
-
-    Igual que en `Liquid_Glass_Simple.comp`, la sombra no se aplica a la capa
-    sino a un `Background` blanco enmascarado por la lente invertida; el
-    `Merge` que la compone lleva esa misma máscara invertida como `EffectMask`.
-    """
-    geo = _glass_geometry(lay, fw, fh)
-    inv = "Instance_" + name + "LensInverted"
-    src = name + "ShadowSrc"
-    parts = [
-        instance_block(inv, geo["kind"], name + "Lens", {
-            "Invert": 1,
-        }, pos=(pos[0] + 120, pos[1] - 140)),
-        tool_block(src, "Background", {
-            "Width": int(round(fw)), "Height": int(round(fh)),
-            "UseFrameFormatSettings": 0,
-            "TopLeftRed": 1.0, "TopLeftGreen": 1.0, "TopLeftBlue": 1.0,
-            "ApplyMaskInverted": 1,
-        }, conns={"EffectMask": (inv, "Mask")},
-            pos=(pos[0] + 210, pos[1] - 140)),
-        shadow_block(lay, fw, fh, src, eff, pos=(pos[0] + 300, pos[1] - 140),
-                     node=name + "Shadow", source=src),
-        tool_block(name + "ShadowMerge", "Merge", {
-            "Blend": 1.0,
-        }, conns={"Background": (name, "Output"),
-                  "Foreground": (name + "Shadow", "Output"),
-                  "EffectMask": (inv, "Mask")}, pos=(pos[0] + 390, pos[1])),
-    ]
     return "\n".join(parts)
 
 
@@ -1355,15 +1320,11 @@ def generate_comp(manifest, outdir, log=print, text_anim="none", effect="none",
         out_src = name
         sh = shadow_effect(lay)
         if sh:
-            if lay.get("glass"):
-                # receta Liquid Glass: silueta invertida + DropShadow + Merge
-                tools.append(glass_shadow_block(lay, fw, fh, name, sh,
-                                                pos=(pos[0] + 60, pos[1] + 60)))
-                out_src = name + "ShadowMerge"
-            else:
-                tools.append(shadow_block(lay, fw, fh, name, sh,
-                                          pos=(pos[0] + 60, pos[1] + 60)))
-                out_src = name + "Shadow"
+            # directamente sobre la salida de la capa: el DropShadow de Resolve
+            # ya compone imagen + sombra (sin relleno blanco intermedio)
+            tools.append(shadow_block(lay, fw, fh, out_src, sh,
+                                      pos=(pos[0] + 60, pos[1] + 60)))
+            out_src = out_src + "Shadow"
 
         preset = effect_of(lay)
         if preset:

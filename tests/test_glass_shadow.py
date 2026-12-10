@@ -122,14 +122,16 @@ class GlassShadowTest(unittest.TestCase):
         self.assertIn("SoftEdge = Input { Value = 0.0079 },", text)
         self.assertIn("BorderWidth = Input { Value = -0.015", text)
         self.assertIn("= Displace", text)
-        # sombra por silueta invertida (receta Liquid Glass)
-        self.assertIn("Instance_EllipseLensInverted = EllipseMask", text)
-        self.assertIn("Invert = Input { Value = 1 },", text)
-        self.assertIn("EllipseShadowSrc = Background", text)
-        self.assertIn("ApplyMaskInverted = Input { Value = 1 },", text)
-        self.assertIn("EllipseShadowMerge = Merge", text)
+        # anillo especular instanciado de la lente (se mueve con ella)
+        self.assertIn("EllipseRimRing = EllipseMask", text)
+        self.assertIn("Solid = Input { Value = 0 },", text)
+        # sombra directa sobre la salida de la capa, sin relleno blanco
+        self.assertNotIn("ApplyMaskInverted", text)
+        self.assertNotIn("ShadowSrc", text)
         self.assertIn("EllipseShadow = ofx.com.blackmagicdesign.resolvefx."
                       "DropShadow", text)
+        self.assertIn('Source = Input { SourceOp = "Ellipse", '
+                      'Source = "Output" },', text)
         # [4, 4] -> 45 grados y distancia 5.6569 / 1080
         self.assertIn("shadowAngle = Input { Value = 45.0 },", text)
         self.assertIn("ShadowDistance = Input { Value = 0.005238 },", text)
@@ -197,10 +199,9 @@ class GlassShadowTest(unittest.TestCase):
             text = f.read()
         self.assertIn("Spread = Input { Value = 0.78 },", text)
         self.assertIn("TopLeftAlpha = Input { Value = 0.375 },", text)
-        # luz a 45 grados: cos y sin iguales, anillo desplazado
-        self.assertIn("Center = Input { Value = { 0.5141, 0.5141 } }", text)
-        # anillo hueco del brillo de borde
-        self.assertIn("Solid = Input { Value = 0 },", text)
+        # el anillo es instancia de la lente: hereda Center en vivo
+        self.assertIn("EllipseRimRing = EllipseMask", text)
+        self.assertIn("SoftEdge = Input { Value = 0.005 },", text)
         self.assertIn("BorderWidth = Input { Value = 0.003 },", text)
 
     def test_listas_anidadas_en_effects_y_fills_no_revientan(self):
