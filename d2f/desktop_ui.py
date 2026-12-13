@@ -604,8 +604,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.calib_btn.set_tooltip_text(
             "Ajustar a mano el factor de tamaño y el tracking de una fuente")
         self.calib_btn.connect("clicked", lambda _b: self.manual_dialog())
+        self.install_font_btn = Gtk.Button(label="Instalar fuente…")
+        self.install_font_btn.set_tooltip_text(
+            "Elegir una carpeta con .ttf/.otf/.ttc e instalarlas para el "
+            "usuario y para todo el sistema (DaVinci Resolve incluido)")
+        self.install_font_btn.connect("clicked", self.on_install_fonts_folder)
         btn_box.append(self.convert_btn)
         btn_box.append(self.calib_btn)
+        btn_box.append(self.install_font_btn)
         content.append(btn_box)
 
         # Output section
@@ -780,6 +786,63 @@ class MainWindow(Adw.ApplicationWindow):
             "(y DaVinci Resolve si está abierto) para que detecte los cambios.")
         self.restart_btn.set_visible(True)
         self.install_btn.set_visible(False)
+        return False
+
+    def on_install_fonts_folder(self, _btn=None):
+        """Instala una carpeta de fuentes para el usuario y para el sistema."""
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Elegir carpeta con fuentes (.ttf / .otf / .ttc)")
+
+        def picked(d, res):
+            try:
+                folder = d.select_folder_finish(res)
+            except GLib.Error:
+                return  # cancelar
+            path = folder.get_path()
+            if path:
+                self._start_folder_install(path)
+
+        dialog.select_folder(self, None, picked)
+
+    def _start_folder_install(self, path):
+        self.install_font_btn.set_sensitive(False)
+        self.spinner.set_visible(True)
+        self.spinner.start()
+
+        def work():
+            err, count = None, 0
+            try:
+                copied, _proc = fonts.install_fonts_system(path)
+                count = len(copied)
+                if not count:
+                    err = ("No se encontraron fuentes .ttf/.otf/.ttc válidas "
+                           "en la carpeta elegida.")
+            except Exception as e:
+                err = str(e)
+            GLib.idle_add(self._fonts_folder_ready, count, err)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _fonts_folder_ready(self, count, err=None):
+        self.install_font_btn.set_sensitive(True)
+        self.spinner.stop()
+        self.spinner.set_visible(False)
+        if err:
+            self._show_message("Instalar fuente…", err)
+            return False
+        try:
+            fonts.scan_system_fonts(force=True)
+        except Exception:
+            pass
+        if self._last_designs:
+            self.update_font_banner(self._last_designs)
+        self._show_message(
+            "Fuentes instaladas",
+            "%d fuente(s) instalada(s) para el usuario "
+            "(~/.local/share/fonts/nodesign) y para el sistema "
+            "(/usr/share/fonts/nodesign).\n\n"
+            "Reiniciá DaVinci Resolve y NodeSign si ya estaban abiertos para "
+            "que detecten las fuentes nuevas." % count)
         return False
 
     def on_restart_app(self, _btn=None):

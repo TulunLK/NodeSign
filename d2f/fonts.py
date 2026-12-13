@@ -931,3 +931,65 @@ def install_fonts_global(dest=None, runner=None):
                    capture_output=True, text=True)
     except Exception:
         return None
+
+FONT_EXTS = (".ttf", ".otf", ".ttc")
+_NODESIGN_FONTS = "nodesign"
+
+
+def _font_signature_ok(path):
+    """Descarta archivos vacíos o que no son fuentes (cabecera SFNT/TTC)."""
+    try:
+        if os.path.getsize(path) < 12:
+            return False
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError:
+        return False
+    return head in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf")
+
+
+def find_font_files(root):
+    """Busca recursivamente fuentes válidas (.ttf/.otf/.ttc) bajo `root`.
+
+    Ignora archivos de 0 bytes, con cabecera desconocida (corruptos) y los que
+    no tienen extensión de fuente. Devuelve rutas absolutas ordenadas.
+    """
+    root = os.path.expanduser(str(root or ""))
+    if not os.path.isdir(root):
+        return []
+    found = []
+    for base, _dirs, files in os.walk(root):
+        for name in files:
+            if not name.lower().endswith(FONT_EXTS):
+                continue
+            path = os.path.join(base, name)
+            if _font_signature_ok(path):
+                found.append(os.path.abspath(path))
+    return sorted(found)
+
+
+SYSTEM_FONTS_CMD = ("mkdir -p /usr/share/fonts/%s && "
+                    "cp -r \"$1\"/* /usr/share/fonts/%s/ && "
+                    "chmod -R a+rX /usr/share/fonts/%s && "
+                    "fc-cache -fv") % ((_NODESIGN_FONTS,) * 3)
+
+
+def install_fonts_system(src_dir, dest=None, runner=None):
+    """Instala una carpeta de fuentes a nivel usuario y sistema.
+
+    Copia a `~/.local/share/fonts/nodesign` (0644) y después lanza **un solo**
+    `pkexec` que replica a `/usr/share/fonts/nodesign`, aplica `chmod -R a+rX`
+    y corre `fc-cache -fv`. Devuelve `(copiadas, CompletedProcess|None)`.
+    """
+    dest = os.path.expanduser(dest or FONTS_DEST)
+    local = os.path.join(dest, _NODESIGN_FONTS)
+    copied = install_font_files(find_font_files(src_dir), local)
+    if not copied:
+        return [], None
+    run = runner or subprocess.run
+    try:
+        proc = run(["pkexec", "sh", "-c", SYSTEM_FONTS_CMD, "_", local],
+                   capture_output=True, text=True)
+    except Exception:
+        proc = None
+    return copied, proc

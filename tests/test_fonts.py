@@ -755,3 +755,80 @@ class WidthInstalledTest(unittest.TestCase):
         F._SYSTEM_INDEX = None
         F._SCAN_DONE = True
         self.assertFalse(F.style_installed("Roboto Condensed", "Thin"))
+
+
+class FontFilesScanTest(unittest.TestCase):
+    """Búsqueda recursiva de fuentes válidas dentro de una carpeta."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="d2f-fscan-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def _write(self, rel, data):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def test_busca_recursivo_y_filtra_invalidos(self):
+        ttf = self._write("a/Fuente-Regular.ttf", b"\x00\x01\x00\x00" + b"\0" * 8)
+        otf = self._write("a/b/Fuente-Bold.otf", b"OTTO" + b"\0" * 8)
+        ttc = self._write("c/Coleccion.ttc", b"ttcf" + b"\0" * 8)
+        self._write("a/notas.txt", b"\x00\x01\x00\x00")
+        self._write("a/Vacia.ttf", b"")
+        self._write("a/Corrupta.ttf", b"basura")
+        self._write("a/Corta.otf", b"OTTO")
+        found = F.find_font_files(self.root)
+        self.assertEqual(found, sorted([ttf, otf, ttc]))
+
+    def test_carpeta_inexistente_devuelve_vacio(self):
+        self.assertEqual(F.find_font_files(os.path.join(self.root, "no")), [])
+
+    def test_instala_en_dos_niveles_con_un_solo_pkexec(self):
+        self._write("x/Fuente-Regular.ttf", b"\x00\x01\x00\x00" + b"\0" * 8)
+        self._write("x/y/Fuente-Bold.otf", b"OTTO" + b"\0" * 8)
+        dst = tempfile.mkdtemp(prefix="d2f-fsys-")
+        self.addCleanup(shutil.rmtree, dst, True)
+        calls = []
+
+        def runner(args, **kw):
+            calls.append((args, kw))
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(F.subprocess, "run") as run, \
+                mock.patch.object(F, "scan_system_fonts") as scan:
+            copied, proc = F.install_fonts_system(self.root, dest=dst,
+                                                  runner=runner)
+        self.assertEqual(len(copied), 2)
+        local = os.path.join(dst, "nodesign")
+        self.assertEqual(sorted(os.listdir(local)),
+                         ["Fuente-Bold.otf", "Fuente-Regular.ttf"])
+        for name in os.listdir(local):
+            mode = os.stat(os.path.join(local, name)).st_mode & 0o777
+            self.assertEqual(mode, 0o644)
+        self.assertEqual(len(calls), 1)
+        args, kw = calls[0]
+        self.assertEqual(args[:3], ["pkexec", "sh", "-c"])
+        self.assertIn("chmod -R a+rX /usr/share/fonts/nodesign", args[3])
+        self.assertIn("fc-cache -fv", args[3])
+        self.assertEqual(args[4], "_")
+        self.assertEqual(args[5], local)
+        self.assertTrue(kw.get("capture_output"))
+        run.assert_called()          # fc-cache local
+        scan.assert_called()         # reindexado
+        self.assertIsNotNone(proc)
+
+    def test_sin_fuentes_no_lanza_pkexec(self):
+        self._write("vacia/leeme.txt", b"hola")
+        dst = tempfile.mkdtemp(prefix="d2f-fsys2-")
+        self.addCleanup(shutil.rmtree, dst, True)
+        calls = []
+        with mock.patch.object(F.subprocess, "run"), \
+                mock.patch.object(F, "scan_system_fonts"):
+            copied, proc = F.install_fonts_system(
+                self.root, dest=dst,
+                runner=lambda *a, **k: calls.append(a))
+        self.assertEqual(copied, [])
+        self.assertIsNone(proc)
+        self.assertEqual(calls, [])
