@@ -563,7 +563,9 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
             "frame_id": str(frame["id"]),
             "frame_name": frame["name"],
         },
-        "frame": {"width": fw, "height": fh, "background_fill": bg},
+        "frame": {"width": fw, "height": fh, "background_fill": bg,
+                  "x": float(frame_box.get("x") or 0.0),
+                  "y": float(frame_box.get("y") or 0.0)},
         "layers": layers,
     }
     with open(os.path.join(outdir, "manifest.json"), "w") as f:

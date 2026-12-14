@@ -901,7 +901,16 @@ class MainWindow(Adw.ApplicationWindow):
             self.design_hint.set_visible(True)
             return
         frames = [os.path.basename(os.path.dirname(p)) for p in comps]
-        lines = ["%s  (%s)" % (f, p) for f, p in zip(frames, comps)]
+        lines = []
+        for f, p in zip(frames, comps):
+            lines.append("%s  (%s)" % (f, p))
+            d = os.path.dirname(p)
+            base = os.path.basename(p)
+            if base.startswith("calibracion_") and base.endswith(".comp"):
+                stem = base[len("calibracion_"):-len(".comp")]
+                cmp_png = os.path.join(d, stem + "_comparacion.png")
+                if os.path.isfile(cmp_png):
+                    lines.append("  comparación: %s" % cmp_png)
         if notes:
             lines += [""] + list(notes)
         self.design_hint.set_text(

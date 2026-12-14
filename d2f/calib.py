@@ -1113,6 +1113,87 @@ def export_kit_frames(src, designs, folder, tmpdir, run=None,
     return comps
 
 
+def _parse_hex_color(color, default=(1.0, 1.0, 1.0)):
+    """'#RRGGBB@NN%' -> (r, g, b, alpha) en 0..1."""
+    c = color if isinstance(color, str) and color else ""
+    if not c:
+        return default + (1.0,)
+    hx = c[1:c.index("@")] if "@" in c else c.lstrip("#")
+    if len(hx) == 3:
+        hx = "".join(ch * 2 for ch in hx)
+    try:
+        r, g, b = (int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except (ValueError, IndexError):
+        r, g, b = default
+    a = 1.0
+    if "@" in c and "%" in c:
+        try:
+            a = float(c[c.index("@") + 1:c.index("%")]) / 100.0
+        except ValueError:
+            a = 1.0
+    return r, g, b, a
+
+
+def render_overlay_png(manifest, src_png, dest_png, layers):
+    """Superpone las capas de texto `layers` sobre `src_png` con Pango/Cairo.
+
+    Cada rótulo va a su tamaño en píxeles (`font_size_px`) y en su posición
+    real (centro de la capa relativo al origen del frame), encima de la
+    captura del diseño, para comparar tipografía y posición de un vistazo.
+    Devuelve la ruta escrita o None si no hay GI/Cairo/Pango o el PNG no se
+    puede leer (en ese caso el kit conserva la referencia original intacta).
+    """
+    try:
+        import cairo
+        import gi
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Pango, PangoCairo
+    except Exception:
+        return None
+    try:
+        surface = cairo.ImageSurface.create_from_png(src_png)
+    except Exception:
+        return None
+    frame = manifest.get("frame") or {}
+    fw = float(frame.get("width") or surface.get_width() or 1.0)
+    fh = float(frame.get("height") or surface.get_height() or 1.0)
+    ox = float(frame.get("x") or 0.0)
+    oy = float(frame.get("y") or 0.0)
+    sx = surface.get_width() / fw if fw else 1.0
+    sy = surface.get_height() / fh if fh else 1.0
+    cr = cairo.Context(surface)
+    for lay in layers or []:
+        t = lay.get("text") or {}
+        content = t.get("content") or ""
+        if not content.strip():
+            continue
+        family, style = fonts.split_width(t.get("font_family") or "",
+                                           t.get("font_style") or "Regular")
+        px = float(t.get("font_size_px") or 16.0) * sy
+        layout = PangoCairo.create_layout(cr)
+        fd = Pango.FontDescription()
+        fd.set_family(family or t.get("font_family") or "")
+        wkey = (style or "regular").split(",")[0].strip().lower()
+        fd.set_weight(_WEIGHT.get(wkey, 400))
+        fd.set_absolute_size(max(px, 1.0) * Pango.SCALE)
+        layout.set_font_description(fd)
+        layout.set_text(content, -1)
+        tw, th = layout.get_pixel_size()
+        cx = (float(lay.get("center_x", 0.0)) - ox) * sx
+        cy = (float(lay.get("center_y", 0.0)) - oy) * sy
+        r, g, b, a = _parse_hex_color(t.get("color"))
+        # opacidad alta pero no total: se distingue el rótulo del original
+        cr.set_source_rgba(r, g, b, min(max(a, 0.0), 1.0) * 0.9)
+        cr.move_to(cx - tw / 2.0, cy - th / 2.0)
+        PangoCairo.show_layout(cr, layout)
+    try:
+        surface.write_to_png(dest_png)
+    except Exception:
+        return None
+    return dest_png
+
+
 def write_overlay_kit(manifest, png_path, outdir, only=None):
     """Comp de calibración: la referencia del diseño debajo y, encima, sólo
     los textos cuyas fuentes/estilos no están calibradas.
@@ -1156,17 +1237,22 @@ def write_overlay_kit(manifest, png_path, outdir, only=None):
     dest_png = os.path.join(kit_dir, "%s.png" % safe_frame_name(fname))
     if os.path.abspath(png_path) != os.path.abspath(dest_png):
         shutil.copyfile(png_path, dest_png)
-    tools = [tool_block("Referencia", "Loader", {
-        "Filename": lua_q(os.path.abspath(dest_png)),
-        "FormatID": lua_q("PNGFormat"),
-        "MissingFrames": lua_q("Next Frames"),
-    }, pos=(-160, 0))]
     picked = [lay for lay in text_layers
               if canon(lay["text"].get("font_family"),
                        lay["text"].get("font_style")) in wanted]
     if not picked:
         # resguardo final: si el filtro no dejó nada, todos los textos
         picked = text_layers
+    # referencia de comparación: los textos pendientes superpuestos sobre la
+    # captura del diseño (la referencia original queda intacta)
+    render_overlay_png(manifest, dest_png,
+                       os.path.join(kit_dir, "%s_comparacion.png"
+                                    % safe_frame_name(fname)), picked)
+    tools = [tool_block("Referencia", "Loader", {
+        "Filename": lua_q(os.path.abspath(dest_png)),
+        "FormatID": lua_q("PNGFormat"),
+        "MissingFrames": lua_q("Next Frames"),
+    }, pos=(-160, 0))]
     for n, lay in enumerate(picked, 1):
         t = lay["text"]
         fam, style = fonts.split_width(t.get("font_family") or "",
