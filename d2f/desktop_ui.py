@@ -25,7 +25,8 @@ try:
     from .calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
                         conversion_plan, design_summary_text,
                         source_label, auto_fonts,
-                        calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
+                        calibrate_pair, export_kit_frames, export_family_kit_frames,
+                        font_status, measure, missing_fonts,
                         design_rows, row_action_label, row_targets, save_fonts,
                         save_manual,
                         save_pair, save_row_values, spec_for, write_calibration,
@@ -43,7 +44,8 @@ except ImportError:
     from d2f.calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
                            conversion_plan, design_summary_text,
                            source_label, auto_fonts,
-                           calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
+                           calibrate_pair, export_kit_frames, export_family_kit_frames,
+                           font_status, measure, missing_fonts,
                            design_rows, row_action_label, row_targets, save_fonts,
                            save_manual,
                            save_pair, save_row_values, spec_for, write_calibration,
@@ -867,27 +869,54 @@ class MainWindow(Adw.ApplicationWindow):
             if not folder:
                 return
             self._last_calib_dir = folder
-            self.design_hint.set_text("Exportando el kit de calibración…")
-            self.design_hint.set_visible(True)
+            dlg = Adw.MessageDialog(
+                heading="Kit de calibración",
+                body="¿Qué estilos querés incluir en el kit?\n\n"
+                     "• Solo estilos del diseño: únicamente las fuentes que "
+                     "usa el archivo.\n"
+                     "• Familia completa: todos los estilos instalados de "
+                     "cada familia detectada.")
+            dlg.add_response("design", "Solo estilos del diseño")
+            dlg.add_response("family", "Familia completa (todos los estilos)")
+            dlg.add_response("cancel", "Cancelar")
+            dlg.set_default_response("design")
+            dlg.set_close_response("cancel")
 
-            def work():
-                tmp = None
-                try:
-                    tmp = tempfile.mkdtemp(prefix="d2f-kit-")
-                    notes = []
-                    comps = export_kit_frames(src, designs, folder, tmp,
-                                              notes=notes)
-                    GLib.idle_add(self._kit_ready, comps, folder, None, notes)
-                except Exception as exc:  # noqa: BLE001
-                    GLib.idle_add(self._kit_ready, None, folder, str(exc))
-                finally:
-                    if tmp:
-                        shutil.rmtree(tmp, ignore_errors=True)
+            def on_response(_d, response):
+                if response == "cancel":
+                    return
+                self._export_kit_scope(folder, src, designs, response)
 
-            threading.Thread(target=work, daemon=True).start()
+            dlg.connect("response", on_response)
+            dlg.present()
 
         self.select_folder_with_title(
             "Elegir carpeta para el kit de calibración", start)
+
+    def _export_kit_scope(self, folder, src, designs, scope="design"):
+        """Lanza la exportación del kit (estilos del diseño o familia completa)."""
+        self.design_hint.set_text("Exportando el kit de calibración…")
+        self.design_hint.set_visible(True)
+
+        def work():
+            tmp = None
+            try:
+                tmp = tempfile.mkdtemp(prefix="d2f-kit-")
+                notes = []
+                if scope == "family":
+                    comps = export_family_kit_frames(designs, folder,
+                                                     notes=notes)
+                else:
+                    comps = export_kit_frames(src, designs, folder, tmp,
+                                              notes=notes)
+                GLib.idle_add(self._kit_ready, comps, folder, None, notes)
+            except Exception as exc:  # noqa: BLE001
+                GLib.idle_add(self._kit_ready, None, folder, str(exc))
+            finally:
+                if tmp:
+                    shutil.rmtree(tmp, ignore_errors=True)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _kit_ready(self, comps, folder, err, notes=None):
         if err:

@@ -15,7 +15,7 @@ import os
 import re
 import shutil
 
-from . import fontdb, fonts
+from . import comp, fontdb, fonts
 from .comp import (_text_size, lua_q, text_tracking, textplus_block,
                    tool_block)
 
@@ -1192,6 +1192,197 @@ def render_overlay_png(manifest, src_png, dest_png, layers):
     except Exception:
         return None
     return dest_png
+
+
+_STYLE_NAMES = {
+    "thin": "Thin", "extralight": "ExtraLight", "light": "Light",
+    "regular": "Regular", "medium": "Medium", "semibold": "SemiBold",
+    "bold": "Bold", "extrabold": "ExtraBold", "black": "Black",
+    "italic": "Italic",
+}
+_STYLE_ORDER = ["thin", "extralight", "light", "regular", "medium",
+                "semibold", "bold", "extrabold", "black"]
+
+
+def _style_display(key):
+    """'extralightitalic' -> 'ExtraLight Italic'."""
+    if key == "italic":
+        return "Italic"
+    italic = key.endswith("italic")
+    base = key[:-6] if italic else key
+    name = _STYLE_NAMES.get(base, base.capitalize() if base else key)
+    return name + (" Italic" if italic else "")
+
+
+def _style_order(key):
+    italic = key.endswith("italic")
+    base = key[:-6] if italic else key
+    pos = _STYLE_ORDER.index(base) if base in _STYLE_ORDER else 99
+    return (pos, 1 if italic else 0, key)
+
+
+def family_styles(family):
+    """Estilos instalados de `family` (system_fonts.json), Thin→Black + Italic."""
+    index = fonts.scan_system_fonts(force=False) or {}
+    match = None
+    for fam in index:
+        if (fonts._norm(fam) == fonts._norm(family)
+                and fonts.same_width(fam, family)):
+            match = fam
+            break
+    if match is None:
+        return []
+    return [_style_display(k)
+            for k in sorted(index.get(match) or {}, key=_style_order)]
+
+
+def full_family_pairs(manifest):
+    """Pares (familia, estilo) del modo «Familia completa».
+
+    Para cada familia con algún estilo sin calibrar en el frame, elige todos
+    sus estilos instalados en el sistema (orden Thin→Black + Itálica) menos
+    los que ya tienen calibración verificada en la orientación del frame.
+    """
+    ori = manifest_orientation(manifest)
+    pending = [s for s in font_status(manifest) if not s["calibrated"]]
+    fams = []
+    for st in pending:
+        fam = st["family"]
+        if fam not in fams:
+            fams.append(fam)
+    out = []
+    for fam in fams:
+        styles = family_styles(fam)
+        if not styles:
+            styles = [st["style"] for st in pending
+                      if st["family"] == fam and st.get("style")]
+        for sty in styles:
+            if fontdb.is_calibrated(fam, sty, ori):
+                continue
+            pair = (fam, sty)
+            if pair not in out:
+                out.append(pair)
+    return out
+
+
+def _family_layout(manifest, pairs):
+    """Capas sintéticas (una línea por estilo) para el kit de familia completa."""
+    fw, fh = frame_dims(manifest)
+    n = max(len(pairs), 1)
+    line_h = fh / (n + 1.0)
+    px = max(10.0, min(48.0, line_h * 0.55))
+    layers = []
+    for i, (fam, sty) in enumerate(pairs):
+        y = line_h * (i + 1)
+        layers.append({
+            "name": "%s %s" % (fam, sty),
+            "center_x": fw / 2.0, "center_y": y,
+            "width": fw, "height": fh, "rotation_deg": 0,
+            "text": {
+                "content": "%s %s" % (fam, sty),
+                "font_family": fam, "font_style": sty,
+                "font_size_px": px, "color": "#FFFFFF@100%",
+            },
+        })
+    return layers
+
+
+def render_family_reference(manifest, layers, dest_png):
+    """PNG del frame (frame_w × frame_h) con una línea por estilo (Pango/Cairo)."""
+    try:
+        import cairo
+        import gi
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Pango, PangoCairo
+    except Exception:
+        return None
+    fw, fh = frame_dims(manifest)
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(round(fw)),
+                                 int(round(fh)))
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(0.06, 0.06, 0.06)
+    cr.paint()
+    for lay in layers:
+        t = lay["text"]
+        fam, sty = fonts.split_width(t["font_family"], t["font_style"])
+        layout = PangoCairo.create_layout(cr)
+        fd = Pango.FontDescription()
+        fd.set_family(fam)
+        key = (sty or "regular").split(",")[0].strip().lower()
+        italic = key.endswith("italic")
+        w = _WEIGHT.get(key[:-6] if italic else key, 400)
+        fd.set_weight(w)
+        if italic:
+            fd.set_style(Pango.Style.ITALIC)
+        fd.set_absolute_size(float(t["font_size_px"]) * Pango.SCALE)
+        layout.set_font_description(fd)
+        layout.set_text(t["content"], -1)
+        tw, th = layout.get_pixel_size()
+        cr.set_source_rgb(1, 1, 1)
+        cr.move_to(float(lay["center_x"]) - tw / 2.0,
+                   float(lay["center_y"]) - th / 2.0)
+        PangoCairo.show_layout(cr, layout)
+    try:
+        surface.write_to_png(dest_png)
+    except Exception:
+        return None
+    return dest_png
+
+
+def write_family_kit(manifest, outdir, pairs=None):
+    """Kit de «Familia completa»: PNG con todos los estilos + un TextPlus c/u."""
+    fw, fh = frame_dims(manifest)
+    fname = manifest["source"].get("frame_name") or "frame"
+    safe = re.sub(r"[^\w\-]+", "_", fname) or "frame"
+    if pairs is None:
+        pairs = full_family_pairs(manifest)
+    if not pairs:
+        pairs = [(s["family"], s["style"]) for s in font_status(manifest)
+                 if not s["calibrated"] and s.get("style")]
+    frame_dir = frame_dir_name(fname)
+    kit_dir = os.path.join(outdir, "Kit Calibracion", frame_dir)
+    os.makedirs(kit_dir, exist_ok=True)
+    dest_png = os.path.join(kit_dir, "%s.png" % safe_frame_name(fname))
+    layers = _family_layout(manifest, pairs)
+    render_family_reference(manifest, layers, dest_png)
+    tools = [tool_block("Referencia", "Loader", {
+        "Filename": lua_q(os.path.abspath(dest_png)),
+        "FormatID": lua_q("PNGFormat"),
+        "MissingFrames": lua_q("Next Frames"),
+    }, pos=(-160, 0))]
+    old_center = comp.CENTER_POSITIONS
+    comp.CENTER_POSITIONS = False
+    try:
+        for n, lay in enumerate(layers, 1):
+            fam, sty = lay["text"]["font_family"], lay["text"]["font_style"]
+            name = re.sub(r"[^\w]+", "_", "Texto%d_%s_%s" % (n, fam, sty))
+            tools.append(textplus_block(lay, fw, fh, name.strip("_"),
+                                        pos=(240, n * 110)))
+    finally:
+        comp.CENTER_POSITIONS = old_center
+    comp_text = ("{\n\tTools = ordered() {\n"
+                 + "\n".join(tools)
+                 + "\n\t},\n\tActiveTool = \"Referencia\"\n}\n")
+    path = os.path.join(kit_dir, "calibracion_%s.comp" % safe_frame_name(fname))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(comp_text)
+    return path
+
+
+def export_family_kit_frames(designs, folder, notes=None):
+    """Genera el kit de «Familia completa» para cada frame con pendientes."""
+    comps = []
+    for man in designs or []:
+        if not frame_needs_calibration(man):
+            continue
+        fname = (man.get("source") or {}).get("frame_name") or "frame"
+        comps.append(write_family_kit(man, folder))
+        if notes is not None:
+            note = kit_note(man, fname)
+            if note:
+                notes.append(note)
+    return comps
 
 
 def write_overlay_kit(manifest, png_path, outdir, only=None):
