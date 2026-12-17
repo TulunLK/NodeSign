@@ -86,13 +86,29 @@ def _center_xy(cx, cy):
 
 
 def lua_q(s):
-    return '"' + str(s).replace("\\", "/").replace('"', '\\"') + '"'
+    t = str(s).replace("\\", "/").replace('"', '\\"')
+    # una cadena Lua no puede atravesar líneas: los saltos van escapados
+    t = (t.replace("\r", "\\r").replace("\n", "\\n")
+          .replace("\t", "\\t"))
+    return '"' + t + '"'
 
 
 def node_name(name, used=None):
-    """Nombre válido de tool en Fusion, único dentro del comp."""
-    n = re.sub(r"[^A-Za-z0-9_]+", "_", (name or "").strip()).strip("_") or "Nodo"
-    if n[0].isdigit():
+    """Nombre válido de tool en Fusion, único dentro del comp.
+
+    Fusion exige claves Lua `[A-Za-z_][A-Za-z0-9_]*`: se transliteran los
+    acentos (NFKD -> ASCII) y se eliminan signos como ¿ ? ! - espacios; si
+    queda empezando por dígito se prefija `N_`.
+    """
+    raw = str(name or "")
+    try:
+        import unicodedata
+        raw = unicodedata.normalize("NFKD", raw).encode(
+            "ascii", "ignore").decode("ascii")
+    except Exception:
+        raw = raw.encode("ascii", "ignore").decode("ascii")
+    n = re.sub(r"[^A-Za-z0-9_]+", "_", raw.strip()).strip("_") or "Nodo"
+    if not re.match(r"[A-Za-z_]", n):
         n = "N_" + n
     if used is not None:
         base, k = n, 2
