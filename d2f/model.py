@@ -215,30 +215,96 @@ def _svg_paths(m, node_id, dest, box, fw, fh):
     return paths
 
 
-def collect_units(m, frame_id):
-    """Ids de los nodos que serán una capa.
+GROUP_CONTAINERS = {"FRAME", "GROUP", "COMPONENT", "COMPONENT_SET",
+                    "INSTANCE", "SECTION"}
 
-    Cada hijo del frame es una unidad. Si un contenedor tiene texto dentro, se
-    explota: se conserva el contenedor (si aporta relleno o efectos) y se baja a
-    sus hijos para que los textos queden separados y editables en Fusion.
+
+def _num_xy(node):
+    try:
+        return float(node.get("x")), float(node.get("y"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _node_bounds(node, parent_origin=(0.0, 0.0)):
+    """Bounds absolutos del nodo: absoluteBounds o x/y relativos al padre."""
+    b = node.get("absoluteBounds") or node.get("absoluteBoundingBox")
+    if isinstance(b, dict) and all(k in b for k in ("x", "y", "width", "height")):
+        return {"x": float(b["x"]), "y": float(b["y"]),
+                "width": float(b["width"]), "height": float(b["height"])}
+    try:
+        w = float(node.get("width") or 0)
+        h = float(node.get("height") or 0)
+    except (TypeError, ValueError):
+        w = h = 0.0
+    xy = _num_xy(node)
+    ox, oy = parent_origin
+    if xy is not None:
+        return {"x": ox + xy[0], "y": oy + xy[1], "width": w, "height": h}
+    # último recurso: transform [a,b,c,d,tx,ty] relativo al padre
+    tr = node.get("transform")
+    if isinstance(tr, list) and len(tr) >= 6:
+        try:
+            return {"x": ox + float(tr[4]), "y": oy + float(tr[5]),
+                    "width": w, "height": h}
+        except (TypeError, ValueError):
+            pass
+    return {"x": ox, "y": oy, "width": w, "height": h}
+
+
+def collect_units(m, frame_id):
+    """Capas hoja del frame, recorriendo contenedores anidados.
+
+    Cada entrada es un dict `{id, opacity, group, bounds}` en orden visual
+    (de abajo hacia arriba). Los contenedores (`GROUP`, `FRAME` anidado,
+    `COMPONENT`, `INSTANCE`, `SECTION` o cualquier nodo con `children` que no
+    sea una operación booleana) se recorren recursivamente:
+    - si el contenedor tiene `visible == False` se omite toda su rama;
+    - se acumula la opacidad del grupo (`parent_op * child_op`);
+    - las coordenadas se resuelven con `absoluteBounds` o, si faltan, con la
+      posición relativa de cada hijo al origen del padre;
+    - si el contenedor aporta relleno/efectos/trazos propios se conserva
+      también como capa, antes que sus hijos;
+    - cada hoja recuerda el nombre de su grupo para prefijar el nodo en Fusion.
     """
     tree = m.call("get_node", id=frame_id, depth=20)
     units = []
+    frame_xy = _num_xy(tree)
+    frame_parent = (frame_xy if frame_xy is not None else (0.0, 0.0))
 
-    def walk(node):
+    def is_container(node):
+        t = str(node.get("type") or "").upper()
+        if t == "BOOLEAN_OPERATION":
+            return False
+        if t in GROUP_CONTAINERS:
+            return True
+        return bool(node.get("children"))
+
+    def walk(node, parent_op, group, parent_origin):
         for child in node.get("children") or []:
             if child.get("visible") is False:
                 continue
-            has_text = subtree_has_text(child)
-            if has_text and child.get("type") in CONTAINERS:
-                full = m.call("get_node", id=child["id"], depth=0)
-                if visible_fills(full) or full.get("effects") or full.get("strokes"):
-                    units.append(child["id"])
-                walk(child)
+            op = parent_op * float(child.get("opacity", 1) or 1)
+            bounds = _node_bounds(child, parent_origin)
+            origin = (bounds["x"], bounds["y"])
+            name = child.get("name") or ("Nodo %s" % child.get("id"))
+            if is_container(child):
+                full = child
+                if "children" in child and child.get("type") in CONTAINERS:
+                    full = m.call("get_node", id=child["id"], depth=20)
+                if (visible_fills(child) or child.get("effects")
+                        or child.get("strokes")):
+                    units.append({"id": child["id"], "opacity": parent_op,
+                                  "group": group, "bounds": bounds,
+                                  "own_opacity": float(child.get("opacity", 1) or 1)})
+                sub = (group + " / " + name) if group else name
+                walk(full, op, sub, origin)
             else:
-                units.append(child["id"])
+                units.append({"id": child["id"], "opacity": parent_op,
+                              "group": group, "bounds": bounds,
+                              "own_opacity": float(child.get("opacity", 1) or 1)})
 
-    walk(tree)
+    walk(tree, 1.0, "", frame_parent)
     return units
 
 
@@ -458,11 +524,14 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
 
     layers, warnings = [], []
     used = set()
-    for nid in units:
+    for rec in units:
+        nid = rec["id"]
         node = m.call("get_node", id=nid, depth=0)
         if node.get("visible") is False:
             continue
-        b = node["absoluteBounds"]
+        b = node.get("absoluteBounds") or rec.get("bounds") or {}
+        if not b:
+            continue
         if (clips and frame_box and b
                 and not _intersects(b, frame_box)):
             # Un hijo que cae fuera del frame no se ve (FigCraft lo recorta):
@@ -475,15 +544,20 @@ def build_manifest(m, src, frame, outdir, scale=1.0):
                 "embebida: FigCraft exportaría un placeholder de rayas grises.\n"
                 "Convertí de nuevo incluyendo la carpeta images/ junto al JSON."
                 % node.get("name"))
-        name = slug(node.get("name"), used)
+        raw_name = node.get("name") or ("Nodo %s" % nid)
+        if rec.get("group"):
+            raw_name = "%s / %s" % (rec["group"], raw_name)
+        name = slug(raw_name, used)
         png_rel = "capas/%02d_%s.png" % (z + 1, name)
         png_abs = os.path.join(outdir, png_rel)
         entry = {
-            "name": node.get("name"),
+            "name": raw_name,
+            "group": rec.get("group") or None,
             "figma_id": str(node["id"]),
             "figma_type": node.get("type"),
             "z": z,
-            "opacity": node.get("opacity", 1) or 1,
+            "opacity": (float(node.get("opacity", 1) or 1)
+                        * float(rec.get("opacity", 1.0))),
             "width": b["width"],
             "height": b["height"],
             "center_x": b["x"] + b["width"] / 2.0,

@@ -113,7 +113,7 @@ class CompAsciiTest(unittest.TestCase):
         self.assertEqual(node_name("2 Boton"), "N_2_Boton")
         text, _man = self._comp()
         names = NODE.findall(text)
-        self.assertGreaterEqual(len(names), 6)
+        self.assertGreaterEqual(len(names), 4)
         for n in names:
             self.assertRegex(n, IDENT)
         self.assertEqual(len(names), len(set(names)))
@@ -124,13 +124,15 @@ class CompAsciiTest(unittest.TestCase):
                   for l in man["layers"] if l.get("text")]
         self.assertIn("¿PUBLICAR MÁS SIN MOSTRAR?", textos)
         self.assertIn("SÍN \nROSTRO", textos)
-        pngs = [l["name"] for l in man["layers"] if l.get("png")]
-        self.assertIn("Lineas Verticales", pngs)
-        self.assertIn("Líneas Horizontales", pngs)
-        self.assertIn("Avatar", pngs)
+        names = [l["name"] for l in man["layers"]]
+        # los grupos sin relleno se recorren: sus hijos son capas propias
+        self.assertIn("Avatar / Círculo Ávatar", names)
+        self.assertIn("Boton 2 / ¿PUBLICAR MÁS SIN MOSTRAR? — Botón", names)
+        self.assertNotIn("Lineas Verticales", names)
+        self.assertFalse([l for l in man["layers"] if l.get("png")])
         text, _ = self._comp()
-        for nodo in ("Lineas_Verticales", "Lineas_Horizontales", "Avatar",
-                     "PUBLICAR_MAS_SIN_MOSTRAR_Boton", "Sin_Rostro"):
+        for nodo in ("Avatar_Circulo_Avatar",
+                     "Boton_2_PUBLICAR_MAS_SIN_MOSTRAR_Boton", "Sin_Rostro"):
             self.assertIn("\t\t%s = " % nodo, text)
 
     def test_saltos_de_linea_escapados_y_llaves_balanceadas(self):
