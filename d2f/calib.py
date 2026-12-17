@@ -847,6 +847,48 @@ def conversion_plan(manifests):
     return {"ready": ready, "skipped": skipped}
 
 
+def selection_plan(choices, checked_names):
+    """Separa los marcos marcados de los omitidos para la conversión."""
+    names = set(checked_names)
+    keep = [c["name"] for c in choices or [] if c["name"] in names]
+    drop = [c["name"] for c in choices or [] if c["name"] not in names]
+    return keep, drop
+
+
+def frame_choices(manifests):
+    """Filas para la sección «Marcos a convertir» de la app GTK4.
+
+    Por cada frame devuelve nombre, resolución, orientación, resumen de capas
+    (`18 texto(s)`), si está listo (`ready`: todas sus fuentes calibradas o
+    sin textos) y su estado inicial (`active`): los listos arrancan marcados,
+    los que tienen fuentes sin calibrar desmarcados salvo que el documento
+    tenga un único marco (flujo de un solo frame inmediato).
+    """
+    out = []
+    for man in manifests or []:
+        man = man or {}
+        name = (man.get("frame") or {}).get("name") or "Frame"
+        fw, fh = frame_dims(man)
+        c = _frame_counts(man)
+        bits = []
+        for key, label in (("shape", "forma(s)"), ("text", "texto(s)"),
+                           ("image", "imagen(es)"), ("glass", "vidrio")):
+            if c[key]:
+                bits.append("%d %s" % (c[key], label))
+        out.append({
+            "name": name,
+            "width": fw,
+            "height": fh,
+            "orientation": fontdb.get_orientation(fw, fh),
+            "summary": ", ".join(bits) or "0 capas",
+            "ready": not frame_needs_calibration(man),
+        })
+    single = len(out) == 1
+    for row in out:
+        row["active"] = bool(row["ready"] or single)
+    return out
+
+
 def banner_state(status):
     """Resumen para el banner: visible si hay alguna fuente sin calibrar.
 

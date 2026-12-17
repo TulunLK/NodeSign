@@ -24,6 +24,7 @@ try:
     from . import __version__
     from .calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
                         conversion_plan, design_summary_text,
+                        selection_plan, frame_choices,
                         source_label, auto_fonts,
                         calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                         design_rows, row_action_label, row_targets, save_fonts,
@@ -42,6 +43,7 @@ except ImportError:
     __version__ = d2f.__version__
     from d2f.calib import (VERIFIED_SOURCES, action_groups, analyze_designs, banner_groups, banner_state, banner_text,
                            conversion_plan, design_summary_text,
+                           selection_plan, frame_choices,
                            source_label, auto_fonts,
                            calibrate_pair, export_kit_frames, font_status, measure, missing_fonts,
                            design_rows, row_action_label, row_targets, save_fonts,
@@ -495,6 +497,32 @@ class MainWindow(Adw.ApplicationWindow):
         content.append(self.font_banner)
         self._font_missing = []
 
+        # Selección de marcos a convertir (se llena tras analizar el diseño)
+        self.frames_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.frames_box.set_visible(False)
+        fhdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        flbl = Gtk.Label(label="Marcos a convertir:")
+        flbl.add_css_class("opt-label")
+        flbl.set_halign(Gtk.Align.START)
+        flbl.set_hexpand(True)
+        fhdr.append(flbl)
+        self.frames_all_btn = Gtk.Button(label="Todos")
+        self.frames_all_btn.add_css_class("flat")
+        self.frames_all_btn.connect("clicked",
+                                    lambda _b: self._set_all_frames(True))
+        self.frames_none_btn = Gtk.Button(label="Ninguno")
+        self.frames_none_btn.add_css_class("flat")
+        self.frames_none_btn.connect("clicked",
+                                     lambda _b: self._set_all_frames(False))
+        fhdr.append(self.frames_all_btn)
+        fhdr.append(self.frames_none_btn)
+        self.frames_box.append(fhdr)
+        self.frames_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                                   spacing=4)
+        self.frames_box.append(self.frames_list)
+        content.append(self.frames_box)
+        self._frame_checks = []
+
         # Options
         # Options container
         options_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -686,12 +714,77 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_designs = manifests
         self._last_manifest = manifests[0] if manifests else None
         self.design_hint.set_text(design_summary_text(manifests))
+        self._refresh_frames(manifests)
         self.update_font_banner(manifests)
         return False
+
+    def _frame_markup(self, item):
+        esc = GLib.markup_escape_text
+        badge = "✓ Listo" if item["ready"] else "⚠ Sin calibrar"
+        return "<b>%s</b>  (%d×%d — %s)  ·  %s · %s" % (
+            esc(item["name"]), item["dims"][0], item["dims"][1],
+            item["ori_text"], esc(item["summary"]), badge)
+
+    def _refresh_frames(self, manifests):
+        """Reconstruye la lista «Marcos a convertir» tras analizar el diseño."""
+        child = self.frames_list.get_first_child()
+        while child is not None:
+            self.frames_list.remove(child)
+            child = self.frames_list.get_first_child()
+        self._frame_checks = []
+        rows = frame_choices(manifests or [])
+        if not rows:
+            self.frames_box.set_visible(False)
+            return
+        ori_map = {"horizontal": "horizontal", "vertical": "vertical",
+                   "square": "cuadrado"}
+        for row in rows:
+            cb = Gtk.CheckButton()
+            cb.set_active(bool(row.get("active")))
+            item = {
+                "name": row["name"],
+                "check": cb,
+                "label": Gtk.Label(),
+                "ready": bool(row.get("ready")),
+                "summary": row.get("summary") or "",
+                "dims": (int(round(row.get("width") or 0)),
+                         int(round(row.get("height") or 0))),
+                "ori_text": ori_map.get(row.get("orientation"),
+                                        str(row.get("orientation") or "")),
+            }
+            lbl = item["label"]
+            lbl.set_markup(self._frame_markup(item))
+            lbl.set_halign(Gtk.Align.START)
+            lbl.set_hexpand(True)
+            cb.set_child(lbl)
+            self.frames_list.append(cb)
+            self._frame_checks.append(item)
+        self.frames_box.set_visible(True)
+
+    def _set_all_frames(self, active):
+        for item in self._frame_checks:
+            item["check"].set_active(bool(active))
+
+    def _sync_frame_checks(self, manifests):
+        """Refresca en vivo las insignias y marca los marcos ya calibrados."""
+        if not self._frame_checks:
+            return
+        rows = {r["name"]: r for r in frame_choices(manifests or [])}
+        for item in self._frame_checks:
+            row = rows.get(item["name"])
+            if not row:
+                continue
+            now = bool(row.get("ready"))
+            if now and not item["ready"]:
+                item["check"].set_active(True)
+            item["ready"] = now
+            item["summary"] = row.get("summary") or item["summary"]
+            item["label"].set_markup(self._frame_markup(item))
 
     def update_font_banner(self, manifest):
         """Cartel ✓/⚠ con el estado de las fuentes de uno o varios frames."""
         mans = manifest if isinstance(manifest, (list, tuple)) else [manifest]
+        self._sync_frame_checks(mans)
         st, seen = [], set()
         for man in mans:
             for f in font_status(man or {}):
@@ -982,7 +1075,16 @@ class MainWindow(Adw.ApplicationWindow):
         # con las fuentes calibradas y omitir los que tienen pendientes.
         run_frames, skipped = None, []
         designs = list(self._last_designs or [])
-        if not frame and designs:
+        checks = list(self._frame_checks or [])
+        if not frame and designs and checks:
+            checked = [i["name"] for i in checks
+                       if i["check"].get_active()]
+            if not checked:
+                self.show_error("Seleccioná al menos un Marco para convertir")
+                return
+            run_frames, skipped = selection_plan(
+                frame_choices(designs), checked)
+        elif not frame and designs:
             plan = conversion_plan(designs)
             if not plan["ready"]:
                 self.show_error(
