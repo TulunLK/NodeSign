@@ -38,6 +38,7 @@ try:
     from .comp import available_presets
     from .settings import OUT_BASE
     from .update import check_status, restart, run_update
+    from . import compat
 except ImportError:
     import d2f
     __version__ = d2f.__version__
@@ -57,6 +58,7 @@ except ImportError:
     from d2f.comp import available_presets
     from d2f.settings import OUT_BASE
     from d2f.update import check_status, restart, run_update
+    from d2f import compat
 
 # -----------------------------------------------------------------------------
 # Constantes y utilidades
@@ -370,6 +372,7 @@ class MainWindow(Adw.ApplicationWindow):
         header.set_title_widget(Gtk.Label(label="NodeSign"))
         main_box.append(header)
         GLib.timeout_add(700, self._check_updates)
+        GLib.timeout_add(900, self._compat_startup_check)
 
         # Content con scroll, con la versión flotando arriba a la derecha
         scrolled = Gtk.ScrolledWindow()
@@ -522,6 +525,24 @@ class MainWindow(Adw.ApplicationWindow):
         self.frames_box.append(self.frames_list)
         content.append(self.frames_box)
         self._frame_checks = []
+
+        # Banner de compatibilidad con FigCraft (se muestra solo si algo falla)
+        self.compat_banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                                     spacing=10)
+        self.compat_banner.add_css_class("font-warn")
+        self.compat_banner.set_visible(False)
+        self.compat_label = Gtk.Label()
+        self.compat_label.set_hexpand(True)
+        self.compat_label.set_wrap(True)
+        self.compat_label.set_xalign(0.0)
+        self.compat_banner.append(self.compat_label)
+        self.compat_copy_btn = Gtk.Button(
+            label="Copiar diagnóstico para OpenCode")
+        self.compat_copy_btn.connect("clicked", self.on_copy_compat_report)
+        self.compat_copy_btn.set_valign(Gtk.Align.CENTER)
+        self.compat_banner.append(self.compat_copy_btn)
+        content.append(self.compat_banner)
+        self._compat_report = None
 
         # Options
         # Options container
@@ -698,7 +719,8 @@ class MainWindow(Adw.ApplicationWindow):
             try:
                 manifest = analyze_designs(path)
             except Exception as e:  # no romper la app por un archivo raro
-                GLib.idle_add(self._design_ready, path, None, str(e))
+                GLib.idle_add(self._design_ready, path, None,
+                              "%s: %s" % (type(e).__name__, e))
                 return
             GLib.idle_add(self._design_ready, path, manifest, None)
 
@@ -709,6 +731,12 @@ class MainWindow(Adw.ApplicationWindow):
             return False  # el usuario ya eligió otro archivo
         if error:
             self.design_hint.set_text("No se pudo analizar: %s" % error)
+            self._show_compat_issue(
+                compat.format_agent_bug_report(
+                    {"components": {"parser": {"ok": False, "detail": error}},
+                     "ok": False, "version": None},
+                    error=error, sample_figcraft_path=path),
+                "No se pudo analizar el diseño (%s)." % error)
             return False
         manifests = manifests or []
         self._last_designs = manifests
@@ -716,7 +744,63 @@ class MainWindow(Adw.ApplicationWindow):
         self.design_hint.set_text(design_summary_text(manifests))
         self._refresh_frames(manifests)
         self.update_font_banner(manifests)
+        try:
+            ut, ue = compat.manifest_issues(manifests)
+        except Exception:
+            ut, ue = [], []
+        if ut or ue:
+            self._show_compat_issue(
+                compat.format_agent_bug_report(
+                    {"components": {"parser": {"ok": False,
+                                               "detail": "tipos/efectos nuevos"}},
+                     "ok": False, "version": None},
+                    sample_figcraft_path=path,
+                    unexpected={"unknown_types": ut, "unknown_effects": ue}),
+                "Tipos o efectos nuevos en el diseño: %s"
+                % ", ".join(sorted(set(ut) | set(ue))))
+        elif os.path.splitext(path or "")[1].lower() == ".figcraft":
+            threading.Thread(target=self._compat_worker,
+                             args=(path,), daemon=True).start()
         return False
+
+    # --- compatibilidad con FigCraft ---
+    def _compat_startup_check(self):
+        self._compat_worker(None)
+        return False
+
+    def _compat_worker(self, sample):
+        try:
+            res = compat.check_version_change(sample=sample)
+        except Exception:
+            res = None
+        if res is not None:
+            GLib.idle_add(self._compat_ready, res, sample)
+
+    def _compat_ready(self, res, sample=None):
+        if res.get("ok"):
+            self.compat_banner.set_visible(False)
+            self._compat_report = None
+            return False
+        self._show_compat_issue(
+            compat.format_agent_bug_report(res, sample_figcraft_path=sample),
+            "FigCraft %s detectado: hay incompatibilidades con NodeSign."
+            % (res.get("version") or "nuevo"))
+        return False
+
+    def _show_compat_issue(self, report, text):
+        self._compat_report = report
+        esc = GLib.markup_escape_text
+        self.compat_label.set_markup("<b>%s</b>" % esc(text))
+        self.compat_banner.set_visible(True)
+
+    def on_copy_compat_report(self, _btn=None):
+        if not self._compat_report:
+            return
+        try:
+            Gdk.Display.get_default().get_clipboard().set(self._compat_report)
+            self.compat_copy_btn.set_label("Diagnóstico copiado ✓")
+        except Exception:
+            pass
 
     def _frame_markup(self, item):
         esc = GLib.markup_escape_text

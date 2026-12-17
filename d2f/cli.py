@@ -444,6 +444,8 @@ def main(argv=None):
                     help="CharacterSpacing para --set-font (1.0 = sin tocar)")
     ap.add_argument("--json", action="store_true", help="resumen en JSON")
     ap.add_argument("--desktop", action="store_true", help="abrir la app de escritorio nativa (GTK4)")
+    ap.add_argument("--doctor", action="store_true",
+                    help="diagnóstico de compatibilidad con FigCraft")
     ap.add_argument("--version", action="version", version="nodesign " + __version__)
     if argv is not None:
         a = ap.parse_args(argv)
@@ -456,6 +458,20 @@ def main(argv=None):
         except ImportError:
             from d2f.desktop_ui import main
         return main()
+    if a.doctor:
+        try:
+            from . import compat
+        except ImportError:
+            from d2f import compat
+        res = compat.run_figcraft_doctor(sample_figcraft_path=a.src)
+        for name, c in res["components"].items():
+            print("%-12s: %s  %s" % (name, "OK" if c["ok"] else "FALLA",
+                                       c.get("detail") or ""))
+        if res["ok"]:
+            print("figcraft    : %s (compatible)" % (res.get("version") or "?"))
+            return 0
+        print("\n" + compat.format_agent_bug_report(res))
+        return 1
     if a.check_macros:
         _print_macros()
         return 0
